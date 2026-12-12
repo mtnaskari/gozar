@@ -1,0 +1,7 @@
+/gozar
+*.test
+*.out
+/dist/
+.DS_Store
+_site/
+site/node_modules/
