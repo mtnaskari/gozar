@@ -4,6 +4,10 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+The first release.
+
 ### Added
 
 - `gozar run`: a reverse proxy that forwards `<service>.<domain>/<key>/…` and `<domain>/<key>/<service>/…` to each service's upstream, with streaming, WebSockets, uploads up to `max_body_mb`, and redirects between enabled services rewritten back through gozar.
@@ -16,3 +20,10 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 - 18 built-in services, including Telegram, GitHub, OpenAI, Anthropic and Gemini, and any HTTP API of your own.
 - `install.sh`: a one-command installer with checksum verification, a dedicated user and a hardened systemd service. It also upgrades and uninstalls.
 - A Docker image and Compose file, and a documentation site.
+
+### Security
+
+- Requires Go 1.26.12, which fixes `net/http` and `net/http/httputil` vulnerabilities that a proxy reaches.
+
+[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/mtnaskari/gozar/releases/tag/v0.1.0
