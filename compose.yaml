@@ -1,0 +1,19 @@
+# gozar with Docker Compose. See https://mtnaskari.github.io/gozar/docker.html
+#
+#   docker compose run --rm gozar init --domain gozar.example.com
+#   docker compose up -d
+#   docker compose exec gozar gozar urls
+services:
+  gozar:
+    image: ghcr.io/mtnaskari/gozar:latest
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - gozar-config:/etc/gozar
+      - gozar-data:/var/lib/gozar
+
+volumes:
+  gozar-config:
+  gozar-data:
