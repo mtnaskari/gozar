@@ -1,6 +1,6 @@
 module github.com/mtnaskari/gozar
 
-go 1.26.11
+go 1.26.12
 
 require (
 	go.yaml.in/yaml/v3 v3.0.6

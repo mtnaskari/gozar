@@ -198,7 +198,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now gozar
 ```
 
-To build from source instead, you need Go 1.26.11 or later: `go install github.com/mtnaskari/gozar/cmd/gozar@latest`.
+To build from source instead, you need Go 1.26.12 or later: `go install github.com/mtnaskari/gozar/cmd/gozar@latest`.
 
 ## Without a domain
 
