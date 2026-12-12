@@ -1,0 +1,99 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    # Correctness
+    - govet
+    - staticcheck
+    - errcheck
+    - ineffassign
+    - unused
+    - errorlint
+    - nilnesserr
+    - bodyclose
+    - noctx
+    - durationcheck
+    - forcetypeassert
+    # Security
+    - gosec
+    - bidichk
+    - depguard
+    # Hygiene
+    - nolintlint
+    - gocheckcompilerdirectives
+    - errname
+    - perfsprint
+    - unconvert
+    - usestdlibvars
+    - modernize
+    - misspell
+    - revive
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+    staticcheck:
+      checks: ["all", "-ST1003", "-QF1008"]
+    errcheck:
+      check-type-assertions: true
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    depguard:
+      rules:
+        main:
+          list-mode: lax
+          files: ["$all", "!$test"]
+          deny:
+            - pkg: "math/rand$"
+              desc: "use crypto/rand"
+            - pkg: "math/rand/v2$"
+              desc: "use crypto/rand"
+            - pkg: "log$"
+              desc: "log through log/slog"
+            - pkg: "unsafe$"
+              desc: "no unsafe"
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    perfsprint:
+      strconcat: false
+    revive:
+      rules:
+        - name: error-naming
+        - name: error-strings
+        - name: error-return
+        - name: errorf
+        - name: context-as-argument
+        - name: defer
+        - name: unconditional-recursion
+        - name: datarace
+        - name: waitgroup-by-value
+        - name: exported
+  exclusions:
+    generated: strict
+    warn-unused: true
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters: [forcetypeassert, noctx, depguard, gosec, perfsprint, errcheck, bodyclose]
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes: [github.com/mtnaskari/gozar]
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
