@@ -414,7 +414,14 @@ func TestUpstreamDown(t *testing.T) {
 func TestRequestLogHasNoPath(t *testing.T) {
 	e := setup(t, echo, "log_requests: true\n")
 	get(t, e.proxy.URL+"/"+key+"/svc/bot123:SECRET/getMe?token=SECRET", nil)
-	logs := e.logs.String()
+	// The line is written after the response reaches the client, so wait for it.
+	var logs string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		logs = e.logs.String()
+		if strings.Contains(logs, "msg=request") || time.Now().After(deadline) {
+			break
+		}
+	}
 	if !strings.Contains(logs, "service=svc") || !strings.Contains(logs, "status=200") || !strings.Contains(logs, "key=admin") {
 		t.Fatalf("log missing fields: %s", logs)
 	}
