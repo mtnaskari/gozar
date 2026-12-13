@@ -4,7 +4,15 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
+### Fixed
+
+- The build on amd64: `go.sum` was missing `golang.org/x/sys`, so the 0.2.0 release produced no binaries or image. Use 0.2.1 instead of 0.2.0.
+
 ## [0.2.0] - 2026-12-14
+
+**Not built:** the release failed on amd64 and has no binaries or image. Use 0.2.1.
 
 gozar 0.2 adds a web panel and moves proxies, keys and people out of `gozar.yaml` into encrypted storage. A 0.1 configuration is not imported: see **Removed** and **Changed**.
 
@@ -75,6 +83,7 @@ The first release.
 
 - Requires Go 1.26.12, which fixes `net/http` and `net/http/httputil` vulnerabilities that a proxy reaches.
 
-[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/mtnaskari/gozar/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mtnaskari/gozar/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mtnaskari/gozar/releases/tag/v0.1.0
