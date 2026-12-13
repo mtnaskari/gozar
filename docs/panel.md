@@ -49,7 +49,7 @@ A proxy's page shows:
 - **How to use it**: the base URL, with `{KEY}` where a key goes, and code samples.
 - **Its keys** (below).
 - **Its recent failures** (below).
-- **Its settings**, for the super admin: a [domain](domains.md), turning it off and on, and deleting it.
+- **Its settings**, for the super admin: how its requests leave the server (directly, or through [tunnels](tunnels.md) in order), a [domain](domains.md), turning it off and on, and deleting it.
 
 A proxy that's turned off answers every request with `503`, and keeps its keys and counters. Deleting a proxy deletes its keys too. To delete, type the proxy's name.
 

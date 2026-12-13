@@ -41,17 +41,18 @@ your code ──▶ https://tg.example.com/<key>/bot123:ABC/getMe
 - **One URL change.** Each proxy has a base URL. Every SDK that lets you set a base URL works, with no extra library.
 - **A web panel, in English and Persian.** Add proxies from a catalog (Telegram, GitHub, OpenAI, Anthropic, Gemini and more) or any HTTP API, simple enough to use without technical knowledge.
 - **Domains and HTTPS from the panel,** like Dokploy. Give the panel and each proxy a domain, and gozar checks DNS, checks the domain reaches the server, and gets a Let's Encrypt certificate, with a tick or a cross for each step.
+- **Tunnels, when your server itself is filtered.** Send a proxy's requests through VLESS, VMess, Trojan, Shadowsocks, Reality, WireGuard, SOCKS or HTTP servers, in the order you choose, with automatic fallback, health checks every few minutes, and subscription links that update on their own. Built in with Xray-core: no other program, and WireGuard needs no kernel module.
 - **Keys per person or app.** Each proxy can have many keys. The panel shows how many times each was used, and revokes one at once without touching the others.
 - **People and access.** The first person to sign up, with a setup code from the server, is the super admin. They invite others and choose, per proxy, whether each person can only see it or also manage its keys.
 - **A dashboard.** Requests per proxy, success rate, an hourly chart, and a log of failures with the reason, such as *timed out* or *connection reset*.
 - **Encrypted at rest.** Everything gozar stores is sealed with a master key that only root can read. Keys, sessions and passwords are kept only as hashes. A copy of the data without the key reveals nothing.
 - **Private by default.** Every request needs a key, and without one gozar answers `404` as if nothing were there. It never logs paths, query strings or bodies, and it strips your IP address headers before forwarding.
 - **Works with everything HTTP.** Streaming responses (AI chat streams, server-sent events), WebSockets, large uploads and redirects all pass through.
-- **Small and boring.** One static Go binary, with the Go standard library plus `golang.org/x/crypto` and a YAML parser.
+- **One binary.** A static Go binary with few dependencies: the Go standard library, `golang.org/x/crypto`, a YAML parser, and Xray-core for tunnels.
 
 ## Install
 
-On a fresh Linux server outside the filtered network (Ubuntu, Debian or similar; 512 MB of RAM is plenty), run the installer as root:
+On a fresh Linux server outside the filtered network (Ubuntu, Debian or similar; 512 MB of RAM is plenty), run the installer as root. A server inside it works too, once you add a [tunnel](docs/tunnels.md):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mtnaskari/gozar/main/install.sh | sudo bash
@@ -109,13 +110,9 @@ The panel does the daily work. The command line starts gozar and recovers it:
 
 See the [command reference](docs/cli-reference.md).
 
-## Planned
-
-0.3.0 is planned to add outbound tunnels, for servers that can't reach an upstream directly: Xray protocols (VLESS, VMess, Reality, Shadowsocks, Trojan), WireGuard, and HTTP and SOCKS proxies, with fallback chains, health checks and subscription updates.
-
 ## Documentation
 
-The [documentation site](https://mtnaskari.github.io/gozar/) covers [getting started](docs/getting-started.md), [the panel](docs/panel.md), [domains and HTTPS](docs/domains.md), [using it from your code](docs/usage.md), [services](docs/services.md), [configuration](docs/configuration.md), [Docker](docs/docker.md), the [security model](docs/security.md) and [troubleshooting](docs/troubleshooting.md).
+The [documentation site](https://mtnaskari.github.io/gozar/) covers [getting started](docs/getting-started.md), [the panel](docs/panel.md), [domains and HTTPS](docs/domains.md), [tunnels](docs/tunnels.md), [using it from your code](docs/usage.md), [services](docs/services.md), [configuration](docs/configuration.md), [Docker](docs/docker.md), the [security model](docs/security.md) and [troubleshooting](docs/troubleshooting.md).
 
 ## Be responsible
 
@@ -133,4 +130,4 @@ gozar is written and maintained by [Matin Askari](https://www.askari.pro) ([@mtn
 
 Copyright 2026 Matin Askari. Licensed under [Apache-2.0](LICENSE).
 
-The panel bundles the [Estedad](https://github.com/aminabedi68/Estedad) font (copyright The Estedad Project Authors), licensed under the [SIL Open Font License 1.1](internal/panel/web/assets/fonts/OFL.txt).
+The panel bundles the [Estedad](https://github.com/aminabedi68/Estedad) font (copyright The Estedad Project Authors), licensed under the [SIL Open Font License 1.1](internal/panel/web/assets/fonts/OFL.txt). Tunnels use [Xray-core](https://github.com/XTLS/Xray-core), unmodified, under the Mozilla Public License 2.0; see [NOTICE](NOTICE).

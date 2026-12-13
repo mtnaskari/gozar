@@ -1,2 +1,7 @@
 gozar
 Copyright 2026 Matin Askari
+
+This product includes Xray-core (https://github.com/XTLS/Xray-core),
+copyright Project X, used unmodified as a library under the Mozilla Public
+License 2.0 (https://mozilla.org/MPL/2.0/). Its source code is available at
+https://github.com/XTLS/Xray-core.

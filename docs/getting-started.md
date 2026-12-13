@@ -172,7 +172,7 @@ sudo gozar setup-code
 
 `LoadCredential` needs systemd 247 or later. On older systems, or where credentials don't work (some containers), leave that line out and let the `gozar` group read the key: `sudo chgrp gozar /etc/gozar/master.key && sudo chmod 0640 /etc/gozar/master.key`. The installer does this by itself when it has to.
 
-To build from source instead, you need Go 1.26.12 or later: `go install github.com/mtnaskari/gozar/cmd/gozar@latest`.
+To build from source instead, you need Go 1.27.5 or later: `go install github.com/mtnaskari/gozar/cmd/gozar@latest`.
 
 ## Behind Cloudflare or another TLS proxy
 

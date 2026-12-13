@@ -47,6 +47,7 @@ export const NAV = [
       ["getting-started", "Get started"],
       ["panel", "The panel"],
       ["domains", "Domains and HTTPS"],
+      ["tunnels", "Tunnels"],
       ["usage", "Use it from your code"],
       ["services", "Services"],
     ],

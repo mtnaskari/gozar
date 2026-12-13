@@ -27,7 +27,7 @@ Everything gozar writes to `/var/lib/gozar` is sealed with XChaCha20-Poly1305:
 
 | File | Holds |
 |---|---|
-| `state.gzr` | People, password hashes, two-step secrets, session and invite hashes, proxies, key hashes, settings, the activity log |
+| `state.gzr` | People, password hashes, two-step secrets, session and invite hashes, proxies, key hashes, tunnel and subscription links, settings, the activity log |
 | `stats.gzr` | Counters, per-key use, the failure log |
 | `certs/*.gzr` | Let's Encrypt certificate private keys and the ACME account key, in files named by a keyed hash so a copy doesn't reveal your domains |
 | `temp-cert.gzr` | The temporary certificate and its private key |
@@ -44,6 +44,8 @@ The one-time setup code is the only plain file, and it is deleted as soon as the
 - **Requests.** gozar never stores or logs request paths, query strings, headers or bodies. Telegram puts the bot token in the path, so this matters. Failure reasons are short descriptions with no URL in them.
 - **Client addresses.** gozar keeps no IP addresses. Rate limits hold them in memory only, briefly.
 - **Your API tokens.** They travel inside each request, from your code to the upstream, and stay in gozar's memory only for that request.
+
+Tunnel and subscription links hold passwords, so they're kept only inside `state.gzr`. The panel never shows or sends them back once added, not even to the super admin: it shows the protocol, server and transport, and a subscription's host.
 
 ### The master key
 
@@ -81,7 +83,8 @@ Back the master key up somewhere safe, apart from the data. Without it, nobody c
 
 - The installer runs gozar as its own user with no shell, in a systemd sandbox: a read-only system, no access to home folders, private `/tmp`, and only the right to use ports below 1024.
 - The Docker image runs as a non-root user, on a distroless base with no shell.
-- One static Go binary. Its dependencies are the Go standard library, `golang.org/x/crypto`, and a YAML parser.
+- One static Go binary. Its dependencies are the Go standard library, `golang.org/x/crypto`, a YAML parser, and [Xray-core](https://github.com/XTLS/Xray-core) for [tunnels](tunnels.md). Xray runs inside gozar with only the outbound protocols gozar uses, no inbound listeners, and its own logging off, so it never writes destinations to the log.
+- Releases are checked with `govulncheck` against the Go vulnerability database.
 - The installer checks the binary against the release's `SHA256SUMS`, and each release has a GitHub build provenance attestation.
 
 ## What gozar doesn't protect against
@@ -93,6 +96,7 @@ Back the master key up somewhere safe, apart from the data. Without it, nobody c
 - **A TLS proxy in front of gozar,** such as Cloudflare, sees everything in plain text.
 - **The temporary certificate,** if you skip checking its fingerprint. Someone in the middle could then see the setup code and your password. Check it, or set a domain first.
 - **Traffic analysis.** Someone watching your network can see that you connect to your gozar, when, and how much. gozar is not an anonymity tool.
+- **A tunnel server.** It sees which services you reach, when, and how much, and can read plain-HTTP traffic. HTTPS stays encrypted from gozar to the service. Use tunnels you trust; see [Tunnels](tunnels.md#privacy-and-trust).
 - **The upstream's own rules.** gozar changes the network path, not your identity to the upstream. Follow the terms of each service.
 - **Blocking of your gozar itself.** A filter can block your domain or your server's IP address.
 

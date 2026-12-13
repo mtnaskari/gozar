@@ -30,7 +30,15 @@ The gozar server itself can't reach the upstream. The failure log says why:
 | connection refused | Nothing listens at that address, or a firewall rejects it. |
 | connection reset (often filtering on the way) | Something between the server and the service cut the connection. |
 
-If the service also blocks your server's country or provider, try a server in another location.
+If the service also blocks your server's country or provider, try a server in another location, or send the proxy through a [tunnel](tunnels.md).
+
+| Reason, with a tunnel | Usually |
+|---|---|
+| the tunnel closed the connection | The tunnel server refused it: a wrong password or UUID, an expired account, or a link for another transport. Check the link with your provider. |
+| the connection closed early (a tunnel that doesn't work, or filtering on the way) | The tunnel server is down, or the way to it is filtered. Try another tunnel, or add one as a fallback. |
+| no working route: every tunnel of this proxy was deleted | Choose a new route in the proxy's settings. |
+
+On the **Tunnels** page, **Check all** shows which tunnels work right now.
 
 ## 503: this proxy is turned off
 

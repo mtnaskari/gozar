@@ -5,7 +5,7 @@ description: Build gozar from source, run its tests, try it on your own machine,
 
 # Development
 
-gozar needs Go 1.26.12 or later.
+gozar needs Go 1.27.5 or later.
 
 ## Build and run it locally
 
