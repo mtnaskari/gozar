@@ -4,6 +4,34 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-14
+
+gozar 0.3 adds tunnels, for servers that can't reach a service directly: the super admin can send each proxy's requests through VLESS, VMess, Trojan, Shadowsocks, Reality, WireGuard, SOCKS or HTTP servers, in order, with fallback. Nothing changes for proxies without a route.
+
+### Added
+
+- A **Tunnels** page for the super admin. Add tunnels from `vless://`, `vmess://`, `trojan://`, `ss://`, `wireguard://`, `socks5://` and `http(s)://` links, several at a time, or from the text of a WireGuard config file. Lines that can't be used are listed with the reason.
+- Subscriptions: a provider's subscription link, downloaded at once and then every 1 to 168 hours (12 by default) or on demand. New servers are added, removed ones go away, and unchanged ones keep their name and on/off state. If the provider can't be reached directly, gozar fetches the list through a working tunnel.
+- A route per proxy, under **How requests leave this server**: up to 8 steps, each this server's own internet, a tunnel, or the best working tunnel from a subscription. If one step fails, gozar tries the next, at most 4 per request, and only when the service can't receive the request twice.
+- Health checks every 3 minutes and on demand, through each tunnel, shown as working (with latency), not working (with the reason) or not checked yet. Tunnels that failed go to the end of each route.
+- Failure reasons for tunnels in the failure log, in English and Persian.
+- Tunnels run inside gozar with [Xray-core](https://github.com/XTLS/Xray-core) (MPL-2.0), with no other program to install. WireGuard runs in user space: no kernel module, no TUN device, no change to the server's network.
+- A [Tunnels](docs/tunnels.md) page in the documentation.
+
+### Changed
+
+- The panel on phones and tablets: tables become cards, the menu becomes a bar at the bottom on phones and an icon rail on tablets, dialogs open as sheets from the bottom, and buttons are large enough to tap. The phone's bottom bar holds at most five items, with the rest under **More**.
+- Accessibility: field edges have at least 3:1 contrast, every control shows a focus ring, buttons respond when pressed, the sign-out button has a name for screen readers, and a focused field never hides under the bottom bar.
+- The panel's styles use one scale each for corners, text sizes and shadows, with stronger shadows in the dark theme.
+- The binary is larger, about 32 MB instead of 12 MB, because it includes Xray-core.
+- Building from source needs Go 1.27.5 or later. Releases are built with it.
+
+### Security
+
+- Tunnel and subscription links are stored only inside the encrypted state, and the panel never shows or sends them back once added. The panel shows the protocol, server and transport, and a subscription's host.
+- Xray's own logging is off, so destinations are never written to the log.
+- gozar uses an Xray-core build from after the fix for GO-2026-6651, and current versions of gRPC, brotli and klauspost/compress, so `govulncheck` reports no vulnerabilities.
+
 ## [0.2.1] - 2026-12-14
 
 ### Fixed
@@ -83,7 +111,8 @@ The first release.
 
 - Requires Go 1.26.12, which fixes `net/http` and `net/http/httputil` vulnerabilities that a proxy reaches.
 
-[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mtnaskari/gozar/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mtnaskari/gozar/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mtnaskari/gozar/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/mtnaskari/gozar/releases/tag/v0.1.0
