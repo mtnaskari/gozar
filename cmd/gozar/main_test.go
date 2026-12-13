@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/mtnaskari/gozar/internal/config"
+	"github.com/mtnaskari/gozar/internal/panel"
+	"github.com/mtnaskari/gozar/internal/store"
+	"github.com/mtnaskari/gozar/internal/vault"
 )
 
 func gozar(t *testing.T, args ...string) (int, string, string) {
@@ -18,136 +21,105 @@ func gozar(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
-func TestCLI(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "etc", "gozar.yaml")
-	cf := "--config=" + path
-
-	code, out, errOut := gozar(t, "init", cf, "--domain", "gozar.example.com", "--services", "telegram, openai")
-	if code != 0 {
-		t.Fatalf("init: %d %s", code, errOut)
+func TestInit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "etc", "gozar.yaml")
+	key := filepath.Join(dir, "etc", "master.key")
+	args := []string{"init", "--config", path, "--data-dir", filepath.Join(dir, "data"), "--master-key", key}
+	code, out, errOut := gozar(t, args...)
+	if code != 0 || !strings.Contains(out, "new master key") {
+		t.Fatalf("init: %d %s %s", code, out, errOut)
 	}
-	for _, want := range []string{"*.gozar.example.com", "https://telegram.gozar.example.com/gz_", "https://openai.gozar.example.com/gz_", "Usage page"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("init output lacks %q:\n%s", want, out)
-		}
+	fi, err := os.Stat(key)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("master key: %v %v", err, fi)
 	}
-	if code, _, errOut := gozar(t, "init", cf); code != 1 || !strings.Contains(errOut, "already exists") {
-		t.Fatalf("second init: %d %s", code, errOut)
+	first, _ := os.ReadFile(key)
+	// A second init keeps both files.
+	code, out, _ = gozar(t, args...)
+	if code != 0 || !strings.Contains(out, "kept it") || !strings.Contains(out, "Kept the master key") {
+		t.Fatalf("second init: %s", out)
 	}
-
+	if again, _ := os.ReadFile(key); !bytes.Equal(first, again) {
+		t.Fatal("the master key changed")
+	}
 	c, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || c.TLS != config.TLSAuto || c.MasterKey != key {
+		t.Fatalf("config: %v %+v", err, c)
 	}
-	if c.TLS != config.TLSAuto || len(c.Services) != 2 || c.Keys[0].Name != "admin" {
-		t.Fatalf("config: %+v", c)
-	}
-	admin := c.Keys[0].Key
-
-	// Flags may come after the positional argument.
-	if code, out, errOut := gozar(t, "add", "my-api", "--upstream", "https://api.example.org/v1", cf); code != 0 || !strings.Contains(out, "https://my-api.gozar.example.com/"+admin) {
-		t.Fatalf("add custom: %d %s %s", code, out, errOut)
-	}
-	if code, _, _ := gozar(t, "add", "github", cf); code != 0 {
-		t.Fatal("add built-in")
-	}
-	if code, _, errOut := gozar(t, "add", "github", cf); code != 1 || !strings.Contains(errOut, "already enabled") {
-		t.Fatalf("add twice: %d %s", code, errOut)
-	}
-	if code, _, errOut := gozar(t, "add", "nonsense", cf); code != 1 || !strings.Contains(errOut, "needs an upstream") {
-		t.Fatalf("add unknown: %d %s", code, errOut)
-	}
-
-	code, out, _ = gozar(t, "services", cf)
-	if code != 0 || !regexp.MustCompile(`(?m)^telegram\s+https://api.telegram.org\s+yes`).MatchString(out) || !strings.Contains(out, "my-api") {
-		t.Fatalf("services:\n%s", out)
-	}
-
-	code, out, _ = gozar(t, "key", "add", "bob", cf)
-	if code != 0 {
-		t.Fatal("key add")
-	}
-	bob := regexp.MustCompile(`gz_[a-z2-7]{32}`).FindString(out)
-	if bob == "" || bob == admin {
-		t.Fatalf("key add output: %s", out)
-	}
-	code, out, _ = gozar(t, "key", "list", cf)
-	if code != 0 || !strings.Contains(out, "bob") || strings.Contains(out, bob) {
-		t.Fatalf("key list must show names, not whole keys:\n%s", out)
-	}
-	code, out, _ = gozar(t, "urls", "--key", "bob", cf)
-	if code != 0 || !strings.Contains(out, "https://telegram.gozar.example.com/"+bob) {
-		t.Fatalf("urls --key bob:\n%s", out)
-	}
-	code, out, _ = gozar(t, "urls", "--origin", "http://203.0.113.5:8080/", cf)
-	if code != 0 || !strings.Contains(out, "http://203.0.113.5:8080/"+admin+"/telegram") {
-		t.Fatalf("urls --origin:\n%s", out)
-	}
-	if code, _, _ := gozar(t, "key", "remove", "admin", cf); code != 0 {
-		t.Fatal("key remove admin")
-	}
-	if code, _, errOut := gozar(t, "key", "remove", "bob", cf); code != 1 || !strings.Contains(errOut, "last key") {
-		t.Fatalf("removing the last key: %d %s", code, errOut)
-	}
-	if code, _, _ := gozar(t, "remove", "my-api", cf); code != 0 {
-		t.Fatal("remove")
-	}
-
-	c, err = config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.KeyName(bob) != "bob" || c.KeyName(admin) != "" || c.ServiceByName("my-api") != nil || c.ServiceByName("github") == nil {
-		t.Fatal("edits not saved")
-	}
-	fi, _ := os.Stat(path)
-	if fi.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v", fi.Mode().Perm())
+	if code, _, errOut := gozar(t, "init", "--config", path, "--data-dir", dir, "--master-key", filepath.Join(dir, "master.key")); code != 1 || !strings.Contains(errOut, "outside data_dir") {
+		t.Fatalf("key inside data: %d %s", code, errOut)
 	}
 }
 
-func TestUsageErrors(t *testing.T) {
-	cf := "--config=" + filepath.Join(t.TempDir(), "none.yaml")
-	cases := [][]string{
-		{},
-		{"frobnicate"},
-		{"run", "extra"},
-		{"add", cf},
-		{"key", cf},
-		{"key", "rotate", cf},
-		{"init", "--bogus"},
-		{"init", "--services", "nope", cf},
+func TestSetupCodeAndReset(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "gozar.yaml")
+	data := filepath.Join(dir, "data")
+	key := filepath.Join(dir, "keys", "master.key")
+	gozar(t, "init", "--config", path, "--data-dir", data, "--master-key", key)
+
+	if code, _, errOut := gozar(t, "setup-code", "--config", path); code != 1 || !strings.Contains(errOut, "no setup code") {
+		t.Fatalf("before start: %d %s", code, errOut)
 	}
-	for _, args := range cases {
-		if code, _, _ := gozar(t, args...); code != 2 {
-			t.Errorf("%v: exit %d, want 2", args, code)
+	if code, _, errOut := gozar(t, "reset-admin", "--config", path); code != 1 || !strings.Contains(errOut, "no super admin") {
+		t.Fatalf("reset without admin: %d %s", code, errOut)
+	}
+	// What gozar run does at start, then a sign-up.
+	s, err := panel.NewSetup(data, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ := gozar(t, "setup-code", "--config", path)
+	if code != 0 || strings.TrimSpace(out) != s.Code() || !regexp.MustCompile(`^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$`).MatchString(strings.TrimSpace(out)) {
+		t.Fatalf("setup-code: %q", out)
+	}
+	v, _ := vault.Load(key)
+	st, _ := store.Open(data, v)
+	_ = st.Update(func(x *store.State) error {
+		x.Users = append(x.Users, store.User{ID: "u1", Username: "admin", PassHash: "x", Role: store.RoleSuper, TOTPSecret: []byte("s")})
+		x.Sessions = append(x.Sessions, store.Session{Hash: []byte("h"), UserID: "u1"})
+		return nil
+	})
+	s.Done()
+
+	lock, _ := store.Lock(data)
+	if code, _, errOut := gozar(t, "reset-admin", "--config", path); code != 1 || !strings.Contains(errOut, "another gozar") {
+		t.Fatalf("reset while running: %d %s", code, errOut)
+	}
+	lock.Close()
+	code, out, errOut := gozar(t, "reset-admin", "--config", path)
+	if code != 0 || !strings.Contains(out, `"admin"`) {
+		t.Fatalf("reset: %d %s %s", code, out, errOut)
+	}
+	st, _ = store.Open(data, v)
+	st.Read(func(x *store.State) {
+		u := x.UserByName("admin")
+		if u.PassHash != "" || u.TOTPSecret != nil || len(x.Sessions) != 0 || x.HasSuper() {
+			t.Fatalf("after reset: %+v %d", u, len(x.Sessions))
 		}
-	}
-	if code, _, errOut := gozar(t, "urls", cf); code != 1 || !strings.Contains(errOut, "gozar init") {
-		t.Errorf("missing config: %d %s", code, errOut)
-	}
-}
-
-func TestInitLocal(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "gozar.yaml")
-	code, out, errOut := gozar(t, "init", "--config", path, "--listen", "127.0.0.1:9999")
-	if code != 0 {
-		t.Fatal(errOut)
-	}
-	if !strings.Contains(out, "http://127.0.0.1:9999/gz_") || strings.Contains(out, "DNS") {
-		t.Fatalf("local init output:\n%s", out)
-	}
-	c, _ := config.Load(path)
-	if c.TLS != config.TLSOff || len(c.Services) != len(config.DefaultServices) {
-		t.Fatalf("%+v", c)
+	})
+	if code, out, _ := gozar(t, "setup-code", "--config", path); code != 0 || len(strings.TrimSpace(out)) != 19 {
+		t.Fatalf("setup-code after reset: %q", out)
 	}
 }
 
-func TestHelpAndVersion(t *testing.T) {
-	if code, out, _ := gozar(t, "help"); code != 0 || !strings.Contains(out, "gozar init") {
-		t.Fatal("help")
-	}
+func TestCommands(t *testing.T) {
 	if code, out, _ := gozar(t, "version"); code != 0 || !strings.HasPrefix(out, "gozar ") {
-		t.Fatal("version")
+		t.Fatalf("version: %q", out)
+	}
+	if code, _, errOut := gozar(t, "key", "add", "x"); code != 2 || !strings.Contains(errOut, "removed in 0.2") {
+		t.Fatalf("old command: %d %s", code, errOut)
+	}
+	if code, _, _ := gozar(t, "nonsense"); code != 2 {
+		t.Fatal("unknown command")
+	}
+	if code, _, errOut := gozar(t, "run", "--config", filepath.Join(t.TempDir(), "none.yaml")); code != 1 || !strings.Contains(errOut, "gozar init") {
+		t.Fatalf("run without config: %d %s", code, errOut)
+	}
+	old := filepath.Join(t.TempDir(), "old.yaml")
+	_ = os.WriteFile(old, []byte("domain: x.example.com\nkeys:\n  - name: a\n    key: gz_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"), 0o600)
+	if code, _, errOut := gozar(t, "run", "--config", old); code != 1 || !strings.Contains(errOut, "0.1 configuration") {
+		t.Fatalf("0.1 config: %d %s", code, errOut)
 	}
 }

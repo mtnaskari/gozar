@@ -3,23 +3,26 @@ package proxy
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
-	"encoding/base64"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/mtnaskari/gozar/internal/config"
+	"github.com/mtnaskari/gozar/internal/stats"
+	"github.com/mtnaskari/gozar/internal/store"
+	"github.com/mtnaskari/gozar/internal/vault"
 )
 
-const key = "gz_testtesttesttesttesttesttest"
+const (
+	key      = "gz_testtesttesttesttesttesttest"
+	otherKey = "gz_otherotherotherotherother"
+)
 
 // syncBuffer collects log output from concurrent handlers.
 type syncBuffer struct {
@@ -42,38 +45,65 @@ func (s *syncBuffer) String() string {
 type env struct {
 	upstream *httptest.Server
 	proxy    *httptest.Server
-	h        *Handler
+	store    *store.Store
+	stats    *stats.Recorder
 	logs     *syncBuffer
-	cfg      *config.Config
 }
 
-// setup starts an upstream running up and a gozar proxy in front of it, as
-// service "svc". extra is added to the YAML configuration.
-func setup(t *testing.T, up http.HandlerFunc, extra string) *env {
+type opt func(*Options)
+
+// setup starts an upstream running up and gozar in front of it. Proxy "svc"
+// (key) goes to the upstream; proxy "other" (otherKey) has the domain
+// other.test and goes to https://other.example.
+func setup(t *testing.T, up http.HandlerFunc, opts ...opt) *env {
 	t.Helper()
 	e := &env{logs: &syncBuffer{}}
 	e.upstream = httptest.NewServer(up)
 	t.Cleanup(e.upstream.Close)
-	y := "tls: \"off\"\nkeys:\n  - {name: admin, key: " + key + "}\n  - {name: bob, key: " + key + "bob}\n" +
-		"services:\n  - {name: svc, upstream: \"" + e.upstream.URL + "\"}\n  - {name: other, upstream: \"https://other.example\"}\n" + extra
-	cfg, err := config.Parse([]byte(y))
+	v, _ := vault.New(vault.NewKey())
+	dir := t.TempDir()
+	var err error
+	if e.store, err = store.Open(dir, v); err != nil {
+		t.Fatal(err)
+	}
+	e.stats, _ = stats.Open(dir, v)
+	err = e.store.Update(func(st *store.State) error {
+		st.Proxies = []store.Proxy{
+			{ID: "p1", Name: "svc", Upstream: e.upstream.URL, RedirectHosts: []string{"codeload.example"}},
+			{ID: "p2", Name: "other", Upstream: "https://other.example", Domain: "other.test"},
+		}
+		st.Keys = []store.Key{
+			{ID: "k1", ProxyID: "p1", Name: "admin", Hash: v.Hash(store.PurposeKey, []byte(key))},
+			{ID: "k2", ProxyID: "p2", Name: "bob", Hash: v.Hash(store.PurposeKey, []byte(otherKey))},
+		}
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.cfg = cfg
-	e.h = New(cfg, slog.New(slog.NewTextHandler(e.logs, nil)), nil)
-	e.proxy = httptest.NewServer(e.h)
+	o := Options{
+		Store: e.store, Stats: e.stats, Log: slog.New(slog.NewTextHandler(e.logs, nil)), LogRequests: true,
+		Panel: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "panel") }),
+	}
+	for _, f := range opts {
+		f(&o)
+	}
+	e.proxy = httptest.NewServer(New(o))
 	t.Cleanup(e.proxy.Close)
 	return e
 }
 
-func get(t *testing.T, url string, hdr map[string]string) (*http.Response, string) {
+func do(t *testing.T, method, url string, hdr map[string]string) (*http.Response, string) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequest(method, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for k, v := range hdr {
+		if k == "Host" {
+			req.Host = v
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	resp, err := noRedirect.Do(req)
@@ -83,6 +113,11 @@ func get(t *testing.T, url string, hdr map[string]string) (*http.Response, strin
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
+}
+
+func get(t *testing.T, url string, hdr map[string]string) (*http.Response, string) {
+	t.Helper()
+	return do(t, http.MethodGet, url, hdr)
 }
 
 var noRedirect = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -98,99 +133,166 @@ func echo(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, r.Method+" "+r.URL.RequestURI()+" host="+r.Host+" body="+string(b)+" headers="+strings.Join(hdr, ","))
 }
 
-func TestPathMode(t *testing.T) {
-	e := setup(t, echo, "")
-	_, body := get(t, e.proxy.URL+"/"+key+"/svc/bot123:ABC/getMe?x=1&y=%2F", nil)
-	host := strings.TrimPrefix(e.upstream.URL, "http://")
-	want := "GET /bot123:ABC/getMe?x=1&y=%2F host=" + host
-	if !strings.HasPrefix(body, want) {
-		t.Fatalf("got %q, want prefix %q", body, want)
+func TestPathKey(t *testing.T) {
+	e := setup(t, echo)
+	resp, body := get(t, e.proxy.URL+"/"+key+"/bot123/getMe?x=1", nil)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "GET /bot123/getMe?x=1 ") {
+		t.Fatalf("%d %q", resp.StatusCode, body)
 	}
-	// Encoded slashes in the path stay encoded.
-	_, body = get(t, e.proxy.URL+"/"+key+"/svc/a%2Fb/c", nil)
-	if !strings.HasPrefix(body, "GET /a%2Fb/c ") {
-		t.Fatalf("escaped path changed: %q", body)
+	if strings.Contains(body, key) {
+		t.Fatal("the key reached the upstream")
 	}
-	// The service root.
-	_, body = get(t, e.proxy.URL+"/"+key+"/svc", nil)
+	_, body = get(t, e.proxy.URL+"/"+key, nil)
 	if !strings.HasPrefix(body, "GET / ") {
 		t.Fatalf("root: %q", body)
 	}
 }
 
-func TestSubdomainMode(t *testing.T) {
-	e := setup(t, echo, "domain: gozar.test\n")
-	req, _ := http.NewRequest(http.MethodPost, e.proxy.URL+"/"+key+"/v1/chat?stream=true", strings.NewReader(`{"a":1}`))
-	req.Host = "svc.gozar.test"
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if !strings.HasPrefix(string(b), `POST /v1/chat?stream=true host=`+strings.TrimPrefix(e.upstream.URL, "http://")+` body={"a":1}`) {
-		t.Fatalf("got %q", b)
-	}
-}
-
 func TestHeaderKey(t *testing.T) {
-	e := setup(t, echo, "")
-	_, body := get(t, e.proxy.URL+"/svc/path", map[string]string{KeyHeader: key + "bob"})
-	if !strings.HasPrefix(body, "GET /path ") {
-		t.Fatalf("got %q", body)
-	}
-	if strings.Contains(body, "X-Gozar-Key") {
-		t.Fatal("the key header reached the upstream")
-	}
-	// A wrong header key is refused even when the path also has a valid key.
-	resp, _ := get(t, e.proxy.URL+"/"+key+"/svc/path", map[string]string{KeyHeader: "gz_wrongwrongwrongwrong"})
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("status %d", resp.StatusCode)
+	e := setup(t, echo)
+	_, body := get(t, e.proxy.URL+"/v1/models", map[string]string{KeyHeader: key})
+	if !strings.HasPrefix(body, "GET /v1/models ") || strings.Contains(body, "X-Gozar-Key") {
+		t.Fatalf("%q", body)
 	}
 }
 
-func TestRefusals(t *testing.T) {
-	hits := 0
-	e := setup(t, func(w http.ResponseWriter, r *http.Request) { hits++ }, "domain: gozar.test\n")
-	for _, p := range []string{
-		"/svc/x",                          // no key
-		"/gz_wrongwrongwrongwrong/svc/x",  // wrong key
-		"/" + key[:len(key)-1] + "/svc/x", // almost the key
-		"/" + key + "/nope/x",             // unknown service
-		"/",
-		"/" + key + "x/",
-	} {
-		resp, body := get(t, e.proxy.URL+p, nil)
-		if resp.StatusCode != http.StatusNotFound || strings.Contains(body, "gozar") {
-			t.Errorf("%s: status %d body %q", p, resp.StatusCode, body)
+func TestPanelGetsTheRest(t *testing.T) {
+	e := setup(t, echo)
+	for _, p := range []string{"/", "/login", "/api/session", "/gz_notarealkeynotarealkey/x", "/" + key[:10]} {
+		if _, body := get(t, e.proxy.URL+p, nil); body != "panel" {
+			t.Errorf("%s went to %q", p, body)
 		}
 	}
-	// No key on a service subdomain.
-	req, _ := http.NewRequest(http.MethodGet, e.proxy.URL+"/x", nil)
-	req.Host = "svc.gozar.test"
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// A wrong key in the header is not passed to the panel as a proxy request either.
+	if _, body := get(t, e.proxy.URL+"/x", map[string]string{KeyHeader: "gz_wrongwrongwrongwrong"}); body != "panel" {
+		t.Errorf("wrong header key: %q", body)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("subdomain without key: %d", resp.StatusCode)
+}
+
+func TestProxyDomain(t *testing.T) {
+	var reached string
+	e := setup(t, echo, func(o *Options) {
+		o.Transport = func(p *store.LiveProxy) http.RoundTripper {
+			return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				reached = p.Name + " " + r.URL.String()
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("ok")), Header: http.Header{}, Request: r}, nil
+			})
+		}
+	})
+	host := map[string]string{"Host": "other.test"}
+	if resp, body := get(t, e.proxy.URL+"/", host); resp.StatusCode != http.StatusNotFound || body == "panel" {
+		t.Fatalf("no key on a proxy domain: %d %q", resp.StatusCode, body)
 	}
-	if hits != 0 {
-		t.Fatalf("upstream was reached %d times", hits)
+	if resp, _ := get(t, e.proxy.URL+"/"+key+"/x", host); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("another proxy's key opened this domain: %d", resp.StatusCode)
+	}
+	if resp, _ := get(t, e.proxy.URL+"/"+otherKey+"/x", host); resp.StatusCode != http.StatusOK || reached != "other https://other.example/x" {
+		t.Fatalf("own key: %d, reached %q", resp.StatusCode, reached)
+	}
+	if resp, _ := get(t, e.proxy.URL+"/y", map[string]string{"Host": "Other.Test.:443", KeyHeader: otherKey}); resp.StatusCode != http.StatusOK || reached != "other https://other.example/y" {
+		t.Fatalf("header key on domain: %d, reached %q", resp.StatusCode, reached)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestRevokedAndDisabled(t *testing.T) {
+	e := setup(t, echo)
+	now := time.Now()
+	_ = e.store.Update(func(st *store.State) error { st.Key("k1").Revoked = &now; return nil })
+	if _, body := get(t, e.proxy.URL+"/"+key+"/x", nil); body != "panel" {
+		t.Fatalf("revoked key: %q", body)
+	}
+	_ = e.store.Update(func(st *store.State) error {
+		st.Key("k1").Revoked = nil
+		st.Proxy("p1").Disabled = true
+		return nil
+	})
+	if resp, _ := get(t, e.proxy.URL+"/"+key+"/x", nil); resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("disabled proxy: %d", resp.StatusCode)
+	}
+}
+
+func TestRedirectHosts(t *testing.T) {
+	var reached string
+	e := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", map[string]string{
+			"/archive": "https://codeload.example/o/r/zip/main",
+			"/foreign": "https://evil.example/x",
+		}[r.URL.Path])
+		w.WriteHeader(http.StatusFound)
+	}, func(o *Options) {
+		direct := NewTransport()
+		o.Transport = func(*store.LiveProxy) http.RoundTripper {
+			return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				if r.URL.Host == "codeload.example" {
+					reached = r.URL.String()
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("zip")), Header: http.Header{}, Request: r}, nil
+				}
+				return direct.RoundTrip(r)
+			})
+		}
+	})
+	base := e.proxy.URL + "/" + key
+	resp, _ := get(t, base+"/archive", nil)
+	if got := resp.Header.Get("Location"); got != base+"/_gozar/codeload.example/o/r/zip/main" {
+		t.Fatalf("Location %q", got)
+	}
+	if resp, body := get(t, base+"/_gozar/codeload.example/o/r/zip/main", nil); resp.StatusCode != http.StatusOK || body != "zip" || reached != "https://codeload.example/o/r/zip/main" {
+		t.Fatalf("redirect host: %d %q %q", resp.StatusCode, body, reached)
+	}
+	if resp, _ := get(t, base+"/_gozar/evil.example/x", nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a host that is not allowed was reached: %d", resp.StatusCode)
+	}
+	resp, _ = get(t, base+"/foreign", nil)
+	if got := resp.Header.Get("Location"); got != "https://evil.example/x" {
+		t.Fatalf("foreign Location changed: %q", got)
+	}
+}
+
+func TestLocationRewrite(t *testing.T) {
+	var upstreamURL string
+	e := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", map[string]string{
+			"/same":     upstreamURL + "/next?a=1#frag",
+			"/relative": "/login?r=%2F",
+			"/plain":    "elsewhere",
+		}[r.URL.Path])
+		w.WriteHeader(http.StatusFound)
+	})
+	upstreamURL = e.upstream.URL
+	base := e.proxy.URL + "/" + key
+	host := strings.TrimPrefix(e.proxy.URL, "http://")
+	for p, want := range map[string]string{
+		"/same":     base + "/next?a=1#frag",
+		"/relative": base + "/login?r=%2F",
+		"/plain":    "elsewhere",
+	} {
+		resp, _ := get(t, base+p, nil)
+		if got := resp.Header.Get("Location"); got != want {
+			t.Errorf("%s: Location %q, want %q", p, got, want)
+		}
+	}
+	resp, _ := get(t, e.proxy.URL+"/same", map[string]string{KeyHeader: key})
+	if got := resp.Header.Get("Location"); got != "http://"+host+"/next?a=1#frag" {
+		t.Errorf("header mode: %q", got)
+	}
+	resp, _ = get(t, base+"/same", map[string]string{"X-Forwarded-Proto": "https"})
+	if got := resp.Header.Get("Location"); !strings.HasPrefix(got, "https://"+host+"/"+key+"/next") {
+		t.Errorf("forwarded proto: %q", got)
 	}
 }
 
 func TestStripsClientHeaders(t *testing.T) {
-	e := setup(t, echo, "")
-	_, body := get(t, e.proxy.URL+"/"+key+"/svc/", map[string]string{
+	e := setup(t, echo)
+	_, body := get(t, e.proxy.URL+"/"+key+"/", map[string]string{
 		"X-Forwarded-For":   "5.6.7.8",
 		"X-Forwarded-Host":  "a",
 		"X-Forwarded-Proto": "https",
-		"X-Forwarded-Port":  "443",
 		"X-Real-Ip":         "5.6.7.8",
 		"Cf-Connecting-Ip":  "5.6.7.8",
-		"Cf-Ipcountry":      "IR",
 		"True-Client-Ip":    "5.6.7.8",
 		"Forwarded":         "for=5.6.7.8",
 		"Via":               "1.1 cloudflare",
@@ -207,21 +309,61 @@ func TestStripsClientHeaders(t *testing.T) {
 }
 
 func TestUpstreamWithPath(t *testing.T) {
-	up := httptest.NewServer(http.HandlerFunc(echo))
-	defer up.Close()
-	cfg, err := config.Parse([]byte("keys: [{name: a, key: " + key + "}]\nservices: [{name: api, upstream: \"" + up.URL + "/base/v2/\"}]\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := httptest.NewServer(New(cfg, slog.New(slog.DiscardHandler), nil))
-	defer p.Close()
-	_, body := get(t, p.URL+"/"+key+"/api/users/7", nil)
-	if !strings.HasPrefix(body, "GET /base/v2/users/7 ") {
+	e := setup(t, echo)
+	_ = e.store.Update(func(st *store.State) error { st.Proxy("p1").Upstream = e.upstream.URL + "/base/v2"; return nil })
+	if _, body := get(t, e.proxy.URL+"/"+key+"/users/7", nil); !strings.HasPrefix(body, "GET /base/v2/users/7 ") {
 		t.Fatalf("got %q", body)
 	}
-	_, body = get(t, p.URL+"/"+key+"/api", nil)
-	if !strings.HasPrefix(body, "GET /base/v2 ") {
+	if _, body := get(t, e.proxy.URL+"/"+key, nil); !strings.HasPrefix(body, "GET /base/v2 ") {
 		t.Fatalf("got %q", body)
+	}
+}
+
+func TestStatsAndLogs(t *testing.T) {
+	e := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bot1:SECRET/bad":
+			w.WriteHeader(http.StatusUnauthorized)
+		case "/bot1:SECRET/boom":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	get(t, e.proxy.URL+"/"+key+"/bot1:SECRET/ok", nil)
+	get(t, e.proxy.URL+"/"+key+"/bot1:SECRET/bad", nil)
+	get(t, e.proxy.URL+"/"+key+"/bot1:SECRET/boom", nil)
+	e.upstream.Close()
+	if resp, body := get(t, e.proxy.URL+"/"+key+"/bot1:SECRET/down", nil); resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "gozar_error") {
+		t.Fatalf("down: %d %q", resp.StatusCode, body)
+	}
+	p := e.stats.Proxy("p1", time.Now())
+	if p.OK != 1 || p.ClientError != 1 || p.Failure != 2 {
+		t.Fatalf("stats %+v", p)
+	}
+	if k := e.stats.Key("k1"); k.Count != 4 {
+		t.Fatalf("key count %d", k.Count)
+	}
+	fails := e.stats.Failures(func(string) bool { return true }, 10)
+	if len(fails) != 2 || fails[0].Reason != "connection refused" || !strings.Contains(fails[1].Reason, "Service Unavailable") {
+		t.Fatalf("failures %+v", fails)
+	}
+	var logs string
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if logs = e.logs.String(); strings.Count(logs, "msg=request") >= 4 || time.Now().After(deadline) {
+			break
+		}
+	}
+	if !strings.Contains(logs, "proxy=svc") || !strings.Contains(logs, "key=admin") {
+		t.Fatalf("log missing fields: %s", logs)
+	}
+	for _, leak := range []string{"SECRET", key, "getMe", "bot1"} {
+		if strings.Contains(logs, leak) {
+			t.Fatalf("log leaks %q: %s", leak, logs)
+		}
+	}
+	for _, f := range fails {
+		if strings.Contains(f.Reason, "SECRET") || strings.Contains(f.Reason, "127.0.0.1") {
+			t.Fatalf("failure reason leaks the URL: %q", f.Reason)
+		}
 	}
 }
 
@@ -233,7 +375,7 @@ func TestStreaming(t *testing.T) {
 		w.(http.Flusher).Flush()
 		<-release
 		io.WriteString(w, "data: second\n\n")
-	}, "log_requests: true\n")
+	})
 	defer func() {
 		select {
 		case <-release:
@@ -241,7 +383,7 @@ func TestStreaming(t *testing.T) {
 			close(release)
 		}
 	}()
-	resp, err := http.Get(e.proxy.URL + "/" + key + "/svc/stream")
+	resp, err := http.Get(e.proxy.URL + "/" + key + "/stream")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,14 +425,14 @@ func TestWebSocketUpgrade(t *testing.T) {
 		line, _ := brw.ReadString('\n')
 		brw.WriteString("echo " + line)
 		brw.Flush()
-	}, "log_requests: true\n")
+	})
 	conn, err := net.Dial("tcp", strings.TrimPrefix(e.proxy.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
-	io.WriteString(conn, "GET /"+key+"/svc/ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+	io.WriteString(conn, "GET /"+key+"/ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, nil)
 	if err != nil {
@@ -307,28 +449,19 @@ func TestWebSocketUpgrade(t *testing.T) {
 }
 
 func TestBodyLimit(t *testing.T) {
-	e := setup(t, echo, "max_body_mb: 1\n")
+	e := setup(t, echo, func(o *Options) { o.MaxBody = 1 << 20 })
 	big := bytes.Repeat([]byte("a"), 2<<20)
-	// Known length: refused before reaching the upstream.
-	resp, err := http.Post(e.proxy.URL+"/"+key+"/svc/upload", "application/octet-stream", bytes.NewReader(big))
-	if err != nil {
-		t.Fatal(err)
+	for name, body := range map[string]io.Reader{"known length": bytes.NewReader(big), "chunked": io.MultiReader(bytes.NewReader(big))} {
+		resp, err := http.Post(e.proxy.URL+"/"+key+"/upload", "application/octet-stream", body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("%s: %d", name, resp.StatusCode)
+		}
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("known length: %d", resp.StatusCode)
-	}
-	// Unknown length (chunked): cut off while streaming.
-	resp, err = http.Post(e.proxy.URL+"/"+key+"/svc/upload", "application/octet-stream", io.MultiReader(bytes.NewReader(big)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusRequestEntityTooLarge {
-		t.Fatalf("chunked: %d", resp.StatusCode)
-	}
-	// Under the limit passes.
-	resp, err = http.Post(e.proxy.URL+"/"+key+"/svc/upload", "application/octet-stream", bytes.NewReader(big[:1<<19]))
+	resp, err := http.Post(e.proxy.URL+"/"+key+"/upload", "application/octet-stream", bytes.NewReader(big[:1<<19]))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,192 +471,21 @@ func TestBodyLimit(t *testing.T) {
 	}
 }
 
-func TestLocationRewrite(t *testing.T) {
-	var upstreamURL string
-	e := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", map[string]string{
-			"/same":     upstreamURL + "/next?a=1#frag",
-			"/other":    "https://other.example/file.zip",
-			"/relative": "/login?r=%2F",
-			"/plain":    "elsewhere",
-			"/foreign":  "https://not-a-service.example/x",
-		}[r.URL.Path])
-		w.WriteHeader(http.StatusFound)
-	}, "")
-	upstreamURL = e.upstream.URL
-	base := e.proxy.URL + "/" + key
-	host := strings.TrimPrefix(e.proxy.URL, "http://")
-	cases := map[string]string{
-		"/same":     base + "/svc/next?a=1#frag",
-		"/other":    base + "/other/file.zip",
-		"/relative": base + "/svc/login?r=%2F",
-		"/plain":    "elsewhere",
-		"/foreign":  "https://not-a-service.example/x",
-	}
-	for p, want := range cases {
-		resp, _ := get(t, base+"/svc"+p, nil)
-		if got := resp.Header.Get("Location"); got != want {
-			t.Errorf("%s: Location %q, want %q", p, got, want)
-		}
-	}
-	// With the key in a header, rewritten URLs carry no key.
-	resp, _ := get(t, e.proxy.URL+"/svc/other", map[string]string{KeyHeader: key})
-	if got := resp.Header.Get("Location"); got != "http://"+host+"/other/file.zip" {
-		t.Errorf("header mode: %q", got)
-	}
-	// Behind a TLS proxy, the scheme follows X-Forwarded-Proto.
-	resp, _ = get(t, base+"/svc/other", map[string]string{"X-Forwarded-Proto": "https"})
-	if got := resp.Header.Get("Location"); got != "https://"+host+"/"+key+"/other/file.zip" {
-		t.Errorf("forwarded proto: %q", got)
-	}
-}
-
-func TestLocationRewriteSubdomain(t *testing.T) {
-	e := setup(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", "https://other.example/x")
-		w.WriteHeader(http.StatusFound)
-	}, "domain: gozar.test\n")
-	req, _ := http.NewRequest(http.MethodGet, e.proxy.URL+"/"+key+"/", nil)
-	req.Host = "svc.gozar.test:8443"
-	resp, err := noRedirect.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if got := resp.Header.Get("Location"); got != "http://other.gozar.test:8443/"+key+"/x" {
-		t.Fatalf("got %q", got)
-	}
-}
-
-func TestUpstreamDown(t *testing.T) {
-	e := setup(t, echo, "")
-	e.upstream.Close()
-	resp, body := get(t, e.proxy.URL+"/"+key+"/svc/bot123:SECRET/getMe", nil)
-	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "gozar_error") {
-		t.Fatalf("status %d body %q", resp.StatusCode, body)
-	}
-	if resp.Header.Get("Content-Type") != "application/json" {
-		t.Fatal("error is not JSON")
-	}
-	logs := e.logs.String()
-	if !strings.Contains(logs, "upstream unreachable") || strings.Contains(logs, "SECRET") || strings.Contains(logs, key) {
-		t.Fatalf("log: %s", logs)
-	}
-}
-
-func TestRequestLogHasNoPath(t *testing.T) {
-	e := setup(t, echo, "log_requests: true\n")
-	get(t, e.proxy.URL+"/"+key+"/svc/bot123:SECRET/getMe?token=SECRET", nil)
-	// The line is written after the response reaches the client, so wait for it.
-	var logs string
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		logs = e.logs.String()
-		if strings.Contains(logs, "msg=request") || time.Now().After(deadline) {
-			break
-		}
-	}
-	if !strings.Contains(logs, "service=svc") || !strings.Contains(logs, "status=200") || !strings.Contains(logs, "key=admin") {
-		t.Fatalf("log missing fields: %s", logs)
-	}
-	if strings.Contains(logs, "SECRET") || strings.Contains(logs, key) || strings.Contains(logs, "getMe") {
-		t.Fatalf("log leaks the path: %s", logs)
-	}
-}
-
-func TestUsagePage(t *testing.T) {
-	e := setup(t, echo, "")
-	resp, body := get(t, e.proxy.URL+"/"+key+"/", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status %d", resp.StatusCode)
-	}
-	for k, v := range map[string]string{"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"} {
-		if resp.Header.Get(k) != v {
-			t.Errorf("%s = %q", k, resp.Header.Get(k))
-		}
-	}
-	if !strings.Contains(body, e.proxy.URL+"/"+key+"/svc") || !strings.Contains(body, "admin") {
-		t.Fatal("page lacks the base URL or key name")
-	}
-	// The script on the page matches the hash in the CSP, so it can run.
-	m := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindStringSubmatch(body)
-	if m == nil {
-		t.Fatal("no script")
-	}
-	sum := sha256.Sum256([]byte(m[1]))
-	if !strings.Contains(resp.Header.Get("Content-Security-Policy"), "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'") {
-		t.Fatal("CSP hash doesn't match the inline script")
-	}
-	// Without the trailing slash: redirect.
-	resp, _ = get(t, e.proxy.URL+"/"+key, nil)
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/"+key+"/" {
-		t.Fatalf("redirect: %d %q", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	// Only GET and HEAD.
-	r2, err := http.Post(e.proxy.URL+"/"+key+"/", "text/plain", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r2.Body.Close()
-	if r2.StatusCode != http.StatusNotFound {
-		t.Fatalf("POST: %d", r2.StatusCode)
-	}
-	// Header mode shows URLs without the key.
-	_, body = get(t, e.proxy.URL+"/", map[string]string{KeyHeader: key})
-	if strings.Contains(body, key) || !strings.Contains(body, "Header mode") {
-		t.Fatal("header-mode page shows the key")
-	}
-}
-
-func TestUsagePageEscapes(t *testing.T) {
-	up := `https://example.com/"><script>alert(1)</script>`
-	if _, err := config.Parse([]byte("keys: [{name: a, key: " + key + "}]\nservices: [{name: x, upstream: '" + up + "'}]\n")); err == nil {
-		// If such an upstream were ever accepted, the page must still escape it.
-		t.Log("upstream accepted; checking escaping")
-	}
-	cfg, err := config.Parse([]byte("keys: [{name: a, key: " + key + "}]\nservices: [{name: x, upstream: 'https://example.com/a%22b'}]\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := httptest.NewServer(New(cfg, slog.New(slog.DiscardHandler), nil))
-	defer p.Close()
-	_, body := get(t, p.URL+"/"+key+"/", nil)
-	if strings.Contains(body, `a"b`) {
-		t.Fatal("unescaped quote on the page")
-	}
-}
-
 func TestHealthz(t *testing.T) {
-	e := setup(t, echo, "")
+	e := setup(t, echo)
 	resp, body := get(t, e.proxy.URL+"/healthz", nil)
 	if resp.StatusCode != http.StatusOK || body != "ok\n" {
 		t.Fatalf("%d %q", resp.StatusCode, body)
 	}
 }
 
-func TestSetConfig(t *testing.T) {
-	e := setup(t, echo, "")
-	newKey := "gz_newnewnewnewnewnewnewnew"
-	y := "keys: [{name: new, key: " + newKey + "}]\nservices: [{name: svc, upstream: \"" + e.upstream.URL + "\"}]\n"
-	next, err := config.Parse([]byte(y))
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.h.SetConfig(next)
-	if resp, _ := get(t, e.proxy.URL+"/"+key+"/svc/", nil); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("removed key still works: %d", resp.StatusCode)
-	}
-	if resp, _ := get(t, e.proxy.URL+"/"+newKey+"/svc/", nil); resp.StatusCode != http.StatusOK {
-		t.Fatalf("new key refused: %d", resp.StatusCode)
-	}
-}
-
-func TestConcurrentRequests(t *testing.T) {
-	e := setup(t, echo, "log_requests: true\n")
+func TestConcurrentChanges(t *testing.T) {
+	e := setup(t, echo)
 	var wg sync.WaitGroup
 	errs := make(chan string, 50)
 	for i := range 50 {
 		wg.Go(func() {
-			resp, err := http.Get(e.proxy.URL + "/" + key + "/svc/n")
+			resp, err := http.Get(e.proxy.URL + "/" + key + "/n")
 			if err != nil {
 				errs <- err.Error()
 				return
@@ -533,8 +495,7 @@ func TestConcurrentRequests(t *testing.T) {
 				errs <- resp.Status
 			}
 			if i%10 == 0 {
-				next, _ := config.Parse([]byte("keys: [{name: admin, key: " + key + "}]\nservices: [{name: svc, upstream: \"" + e.upstream.URL + "\"}]\n"))
-				e.h.SetConfig(next)
+				_ = e.store.Update(func(st *store.State) error { st.Settings.Email = "a@b.c"; return nil })
 			}
 		})
 	}
@@ -542,5 +503,34 @@ func TestConcurrentRequests(t *testing.T) {
 	close(errs)
 	for err := range errs {
 		t.Error(err)
+	}
+}
+
+func TestHostOnly(t *testing.T) {
+	for in, want := range map[string]string{"A.Example.:443": "a.example", "1.2.3.4:8443": "1.2.3.4", "[::1]:443": "::1", "x.test": "x.test"} {
+		if got := HostOnly(in); got != want {
+			t.Errorf("HostOnly(%q) = %q", in, got)
+		}
+	}
+}
+
+func TestPanelCookiesStayHere(t *testing.T) {
+	var gotCookie string
+	e := setup(t, func(w http.ResponseWriter, r *http.Request) {
+		gotCookie = r.Header.Get("Cookie")
+		w.Header().Add("Set-Cookie", "__Host-gozar=evil; Path=/; Secure")
+		w.Header().Add("Set-Cookie", "upstream=1")
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, "<script>fetch('/api/invites')</script>")
+	})
+	resp, _ := get(t, e.proxy.URL+"/"+key+"/page", map[string]string{"Cookie": "__Host-gozar=session; theme=dark; gozar=s2"})
+	if gotCookie != "theme=dark" {
+		t.Fatalf("upstream got cookies %q", gotCookie)
+	}
+	if sc := resp.Header.Values("Set-Cookie"); len(sc) != 1 || sc[0] != "upstream=1" {
+		t.Fatalf("Set-Cookie passed: %q", sc)
+	}
+	if csp := resp.Header.Values("Content-Security-Policy"); !slices.Contains(csp, "sandbox") || resp.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("response not sandboxed: %v", resp.Header)
 	}
 }

@@ -1,46 +1,102 @@
-// Package server runs the gozar listeners, gets TLS certificates and reloads
-// the configuration while running.
+// Package server runs gozar: it opens the encrypted state, gets TLS
+// certificates and serves the proxies and the panel.
 package server
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
+	"strings"
 	"sync"
-	"syscall"
 	"time"
 
-	"golang.org/x/crypto/acme/autocert"
-
 	"github.com/mtnaskari/gozar/internal/config"
+	"github.com/mtnaskari/gozar/internal/panel"
 	"github.com/mtnaskari/gozar/internal/proxy"
+	"github.com/mtnaskari/gozar/internal/stats"
+	"github.com/mtnaskari/gozar/internal/store"
+	"github.com/mtnaskari/gozar/internal/vault"
 )
 
-// ReloadInterval is how often the configuration file is checked for changes.
-var ReloadInterval = 2 * time.Second
-
-// Prewarm asks Let's Encrypt for every certificate at start. Tests turn it off.
+// Prewarm asks for the certificates of known domains at start. Tests turn it off.
 var Prewarm = true
 
-// Run serves until ctx is done. Ready, if not nil, receives the bound
-// addresses once every listener is open.
-func Run(ctx context.Context, path string, log *slog.Logger, ready func(addrs []string)) error {
-	cfg, err := config.Load(path)
+// SaveInterval is how often counters are written to disk.
+var SaveInterval = time.Minute
+
+// Options configure Run.
+type Options struct {
+	Config  *config.Config
+	Log     *slog.Logger
+	Version string
+	// Ready, if not nil, receives the bound addresses once every listener is open.
+	Ready func(addrs []string)
+}
+
+// Run serves until ctx is done.
+func Run(ctx context.Context, o Options) error {
+	cfg, log := o.Config, o.Log
+	lock, err := store.Lock(cfg.DataDir)
 	if err != nil {
 		return err
 	}
-	h := proxy.New(cfg, log, nil)
+	defer lock.Close()
+
+	v, err := vault.Load(cfg.MasterKey)
+	if err != nil {
+		return err
+	}
+	st, err := store.Open(cfg.DataDir, v)
+	if err != nil {
+		return err
+	}
+	rec, err := stats.Open(cfg.DataDir, v)
+	if err != nil {
+		return err
+	}
+	var needed bool
+	st.Read(func(s *store.State) { needed = !s.HasSuper() })
+	setup, err := panel.NewSetup(cfg.DataDir, needed)
+	if err != nil {
+		return err
+	}
+	certs, err := newCerts(cfg.TLS, cfg.DataDir, st)
+	if err != nil {
+		return fmt.Errorf("certificates: %w", err)
+	}
+	checks := panel.NewChecks()
+	pn := panel.New(panel.Options{
+		Store: st, Stats: rec, Log: log, Certs: certs, Setup: setup, Checks: checks,
+		Version: o.Version, Insecure: cfg.TLS == config.TLSOff, TrustedProxies: cfg.Trusted(),
+	})
+	h := proxy.New(proxy.Options{
+		Store: st, Stats: rec, Log: log, Panel: pn,
+		MaxBody: cfg.MaxBody(), LogRequests: cfg.LogRequests,
+	})
+	// The domain check fetches /.well-known/gozar-check/ over plain HTTP: on
+	// port 80 with tls: auto, on the one listener with tls: off.
+	main := withChecks(checks, h)
 
 	var servers []*http.Server
 	var listeners []net.Listener
+	var lc net.ListenConfig
+	listen := func(addr string) (net.Listener, error) {
+		ln, err := lc.Listen(ctx, "tcp", addr)
+		if err != nil {
+			for _, l := range listeners {
+				l.Close() //nolint:gosec // already failing
+			}
+			return nil, fmt.Errorf("listen on %s: %w", addr, err)
+		}
+		listeners = append(listeners, ln)
+		return ln, nil
+	}
 	newServer := func(handler http.Handler) *http.Server {
-		return &http.Server{
+		srv := &http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: 15 * time.Second,
 			IdleTimeout:       2 * time.Minute,
@@ -48,238 +104,146 @@ func Run(ctx context.Context, path string, log *slog.Logger, ready func(addrs []
 			// TLS handshake errors from scanners are noise.
 			ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelDebug),
 		}
-	}
-	var lc net.ListenConfig
-	listen := func(addr string) (net.Listener, error) {
-		ln, err := lc.Listen(ctx, "tcp", addr)
-		if err != nil {
-			return nil, fmt.Errorf("listen on %s: %w", addr, err)
-		}
-		listeners = append(listeners, ln)
-		return ln, nil
-	}
-	closeAll := func() {
-		for _, ln := range listeners {
-			ln.Close() //nolint:gosec // already failing
-		}
+		servers = append(servers, srv)
+		return srv
 	}
 
-	var manager *autocert.Manager
-	switch cfg.TLS {
-	case config.TLSOff:
-		ln, err := listen(cfg.Listen)
-		if err != nil {
-			return err
-		}
-		srv := newServer(h)
-		servers = append(servers, srv)
-		go serve(log, srv, ln)
-	case config.TLSFiles:
-		certs := &fileCert{cert: cfg.CertFile, key: cfg.KeyFile}
-		if _, err := certs.get(nil); err != nil {
-			return fmt.Errorf("load certificate: %w", err)
-		}
-		ln, err := listen(cfg.Listen)
-		if err != nil {
-			return err
-		}
-		srv := newServer(h)
-		srv.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: certs.get, NextProtos: []string{"h2", "http/1.1"}}
-		servers = append(servers, srv)
-		go serveTLS(log, srv, ln)
-	case config.TLSAuto:
-		if err := os.MkdirAll(cfg.CacheDir, 0o700); err != nil {
-			return fmt.Errorf("certificate cache: %w", err)
-		}
-		manager = &autocert.Manager{
-			Prompt: autocert.AcceptTOS,
-			Cache:  autocert.DirCache(cfg.CacheDir),
-			Email:  cfg.Email,
-			HostPolicy: func(_ context.Context, host string) error {
-				c := h.Config()
-				if host == c.Domain || c.ServiceByHost(host) != nil {
-					return nil
-				}
-				return fmt.Errorf("gozar: no certificate for %q", host)
-			},
-		}
-		ln, err := listen(cfg.Listen)
-		if err != nil {
-			return err
-		}
+	ln, err := listen(cfg.Listen)
+	if err != nil {
+		return err
+	}
+	srv := newServer(main)
+	if cfg.TLS == config.TLSAuto {
 		lnHTTP, err := listen(cfg.HTTPListen)
 		if err != nil {
-			closeAll()
 			return err
 		}
-		srv := newServer(h)
-		srv.TLSConfig = manager.TLSConfig()
-		srv.TLSConfig.MinVersion = tls.VersionTLS12
-		redirect := newServer(manager.HTTPHandler(nil)) // ACME challenges, and a redirect to HTTPS for the rest
-		servers = append(servers, srv, redirect)
-		go serveTLS(log, srv, ln)
-		go serve(log, redirect, lnHTTP)
+		srv.TLSConfig = certs.tlsConfig()
+		go serve(log, srv, ln, true)
+		go serve(log, newServer(certs.httpHandler(withChecks(checks, http.HandlerFunc(toHTTPS)))), lnHTTP, false)
+	} else {
+		go serve(log, srv, ln, false)
 	}
 
 	addrs := make([]string, 0, len(listeners))
-	for _, ln := range listeners {
-		addrs = append(addrs, ln.Addr().String())
+	for _, l := range listeners {
+		addrs = append(addrs, l.Addr().String())
 	}
-	log.Info("gozar is running", "tls", cfg.TLS, "listen", addrs, "domain", cfg.Domain, "services", len(cfg.Services), "keys", len(cfg.Keys))
-	log.Info("run 'gozar urls' to see your base URLs")
-	if ready != nil {
-		ready(addrs)
+	snap := st.Snapshot()
+	log.Info("gozar is running", "version", o.Version, "tls", cfg.TLS, "listen", addrs, "panel_domain", snap.PanelDomain)
+	if certs.Fingerprint() != "" {
+		log.Info("temporary certificate for the IP address; check the fingerprint when the browser warns", "sha256", certs.Fingerprint())
 	}
-	if manager != nil && Prewarm {
-		go prewarm(ctx, log, manager, cfg)
+	if setup.Needed() {
+		log.Warn("no admin yet: open the panel and sign up with the setup code; run 'sudo gozar setup-code' to see it")
+	}
+	if o.Ready != nil {
+		o.Ready(addrs)
+	}
+	if cfg.TLS == config.TLSAuto && Prewarm {
+		go prewarm(ctx, log, certs, snap.Hosts())
 	}
 
-	hup := make(chan os.Signal, 1)
-	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
-	go watch(ctx, log, path, h, hup)
+	var wg sync.WaitGroup
+	wg.Go(func() { saveStats(ctx, log, rec) })
 
 	<-ctx.Done()
 	log.Info("shutting down")
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	var wg sync.WaitGroup
-	for _, srv := range servers {
+	for _, s := range servers {
 		wg.Go(func() {
-			if err := srv.Shutdown(sctx); err != nil {
-				srv.Close() //nolint:gosec // forcing open streams closed
+			if err := s.Shutdown(sctx); err != nil {
+				s.Close() //nolint:gosec // forcing open streams closed
 			}
 		})
 	}
 	wg.Wait()
+	if err := rec.Save(); err != nil {
+		log.Error("counters not saved", "error", err.Error())
+	}
 	return nil
 }
 
-func serve(log *slog.Logger, srv *http.Server, ln net.Listener) {
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("server stopped", "error", err)
-	}
+func withChecks(checks *panel.Checks, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, panel.CheckPrefix) {
+			checks.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
-// serveTLS serves HTTPS, with HTTP/2, using the certificates in srv.TLSConfig.
-func serveTLS(log *slog.Logger, srv *http.Server, ln net.Listener) {
-	if err := srv.ServeTLS(ln, "", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Error("server stopped", "error", err)
-	}
-}
-
-// prewarm asks for every certificate right away, so the first real request
-// isn't slow and a DNS mistake shows up in the log at once.
-func prewarm(ctx context.Context, log *slog.Logger, m *autocert.Manager, cfg *config.Config) {
-	select {
-	case <-ctx.Done():
+// toHTTPS sends plain HTTP requests to HTTPS. Only GET and HEAD are
+// redirected, so a key in a request body never goes out in the clear twice.
+func toHTTPS(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "use https", http.StatusBadRequest)
 		return
-	case <-time.After(time.Second):
 	}
-	hosts := []string{cfg.Domain}
-	for _, s := range cfg.Services {
-		hosts = append(hosts, s.Name+"."+cfg.Domain)
+	host := proxy.HostOnly(r.Host)
+	if host == "" {
+		http.Error(w, "use https", http.StatusBadRequest)
+		return
 	}
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	http.Redirect(w, r, "https://"+host+r.URL.RequestURI(), http.StatusMovedPermanently) //nolint:gosec // same host, only the scheme changes
+}
+
+func serve(log *slog.Logger, srv *http.Server, ln net.Listener, tls bool) {
+	var err error
+	if tls {
+		err = srv.ServeTLS(ln, "", "")
+	} else {
+		err = srv.Serve(ln)
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Error("server stopped", "error", err)
+	}
+}
+
+func saveStats(ctx context.Context, log *slog.Logger, rec *stats.Recorder) {
+	t := time.NewTicker(SaveInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := rec.Save(); err != nil {
+				log.Error("counters not saved", "error", err.Error())
+			}
+		}
+	}
+}
+
+// prewarm gets the certificates of known domains right away, so the first
+// real request isn't slow and a DNS mistake shows up in the log at once.
+func prewarm(ctx context.Context, log *slog.Logger, c *certs, hosts []string) {
 	for _, host := range hosts {
 		if ctx.Err() != nil {
 			return
 		}
-		hello := &tls.ClientHelloInfo{
-			ServerName:        host,
-			SignatureSchemes:  []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256},
-			SupportedCurves:   []tls.CurveID{tls.CurveP256},
-			CipherSuites:      []uint16{tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256},
-			SupportedVersions: []uint16{tls.VersionTLS13, tls.VersionTLS12},
-		}
-		if _, err := m.GetCertificate(hello); err != nil {
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		exp, err := c.Ensure(cctx, host)
+		cancel()
+		if err != nil {
 			log.Warn("no certificate yet; check that DNS for this name points at this server and ports 80 and 443 are open",
 				"host", host, "error", err.Error())
 			continue
 		}
-		log.Info("certificate ready", "host", host)
+		log.Info("certificate ready", "host", host, "expires", exp.Format(time.DateOnly))
 	}
 }
 
-// watch reloads the configuration when the file changes or on SIGHUP. A file
-// that doesn't load is reported and the running configuration is kept.
-func watch(ctx context.Context, log *slog.Logger, path string, h *proxy.Handler, hup <-chan os.Signal) {
-	last := stamp(path)
-	tick := time.NewTicker(ReloadInterval)
-	defer tick.Stop()
-	for {
-		force := false
-		select {
-		case <-ctx.Done():
-			return
-		case <-hup:
-			force = true
-		case <-tick.C:
-		}
-		now := stamp(path)
-		if !force && now == last {
-			continue
-		}
-		last = now
-		next, err := config.Load(path)
-		if err != nil {
-			log.Error("configuration not reloaded; still using the previous one", "error", err.Error())
-			continue
-		}
-		prev := h.Config()
-		if listenerChanged(prev, next) {
-			log.Warn("tls, listen, certificate or cache settings changed; restart gozar to apply them")
-		}
-		h.SetConfig(next)
-		log.Info("configuration reloaded", "services", len(next.Services), "keys", len(next.Keys))
+// SetupCode returns the current setup code, or "" when an admin exists.
+func SetupCode(dataDir string) (string, error) {
+	b, err := os.ReadFile(dataDir + "/" + panel.SetupCodeFile) //nolint:gosec // inside the data directory
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-}
-
-func listenerChanged(a, b *config.Config) bool {
-	return a.TLS != b.TLS || a.Listen != b.Listen || a.HTTPListen != b.HTTPListen ||
-		a.CertFile != b.CertFile || a.KeyFile != b.KeyFile || a.CacheDir != b.CacheDir
-}
-
-type fileStamp struct {
-	mod  time.Time
-	size int64
-}
-
-func stamp(path string) fileStamp {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return fileStamp{}
-	}
-	return fileStamp{fi.ModTime(), fi.Size()}
-}
-
-// fileCert serves a certificate from files and reloads it when they change,
-// so a renewal by certbot or similar needs no restart.
-type fileCert struct {
-	cert, key string
-	mu        sync.Mutex
-	loaded    *tls.Certificate
-	stamp     fileStamp
-}
-
-func (f *fileCert) get(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	s := stamp(f.cert)
-	k := stamp(f.key)
-	s.size += k.size
-	if k.mod.After(s.mod) {
-		s.mod = k.mod
-	}
-	if f.loaded != nil && s == f.stamp {
-		return f.loaded, nil
-	}
-	c, err := tls.LoadX509KeyPair(f.cert, f.key)
-	if err != nil {
-		if f.loaded != nil {
-			return f.loaded, nil // keep serving the old one while files are mid-replace
-		}
-		return nil, err
-	}
-	f.loaded, f.stamp = &c, s
-	return f.loaded, nil
+	return strings.TrimSpace(string(b)), err
 }

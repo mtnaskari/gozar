@@ -1,8 +1,12 @@
 # gozar with Docker Compose. See https://mtnaskari.github.io/gozar/docker.html
 #
-#   docker compose run --rm gozar init --domain gozar.example.com
+#   docker compose run --rm gozar init        # writes the configuration and a master key
 #   docker compose up -d
-#   docker compose exec gozar gozar urls
+#   docker compose exec gozar gozar setup-code
+#
+# Then open https://<server IP>/ and sign up with the setup code.
+# The master key lives in the gozar-config volume, apart from the data:
+# back it up on its own; without it the data can't be read.
 services:
   gozar:
     image: ghcr.io/mtnaskari/gozar:latest
