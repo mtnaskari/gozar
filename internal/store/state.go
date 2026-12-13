@@ -5,6 +5,8 @@ package store
 import (
 	"crypto/rand"
 	"encoding/base32"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -98,9 +100,42 @@ type Proxy struct {
 	// Domain is an optional host name of its own, such as tg.example.com.
 	Domain string `json:"domain,omitempty"`
 	// RedirectHosts are hosts whose redirects come back through this proxy.
-	RedirectHosts []string  `json:"redirect_hosts,omitempty"`
-	Disabled      bool      `json:"disabled,omitempty"`
-	Created       time.Time `json:"created"`
+	RedirectHosts []string `json:"redirect_hosts,omitempty"`
+	// Route is how requests leave this server, tried in order: "direct",
+	// "t:<tunnel ID>" or "s:<subscription ID>". Empty means direct.
+	Route    []string  `json:"route,omitempty"`
+	Disabled bool      `json:"disabled,omitempty"`
+	Created  time.Time `json:"created"`
+}
+
+// Tunnel is a server outside that gozar can send traffic through.
+type Tunnel struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Link is the share link. It holds the tunnel's credentials, so the panel
+	// never shows it again after it is added.
+	Link     string `json:"link"`
+	Protocol string `json:"protocol"`
+	// Server is host:port, for display.
+	Server string `json:"server"`
+	// SubID is set for tunnels that come from a subscription.
+	SubID    string    `json:"sub_id,omitempty"`
+	Disabled bool      `json:"disabled,omitempty"`
+	Created  time.Time `json:"created"`
+}
+
+// Subscription is a URL that lists tunnels, fetched again on a schedule.
+type Subscription struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// URL is secret: anyone with it gets the tunnels.
+	URL        string `json:"url"`
+	EveryHours int    `json:"every_hours"`
+	// Updated is the last good fetch; Tried the last attempt.
+	Updated time.Time `json:"updated,omitzero"`
+	Tried   time.Time `json:"tried,omitzero"`
+	Error   string    `json:"error,omitempty"`
+	Created time.Time `json:"created"`
 }
 
 // Key opens one proxy. Only a keyed hash of its value is stored.
@@ -141,14 +176,16 @@ const MaxAudit = 1000
 
 // State is everything gozar stores apart from usage numbers.
 type State struct {
-	Version  int          `json:"version"`
-	Users    []User       `json:"users"`
-	Invites  []Invite     `json:"invites"`
-	Sessions []Session    `json:"sessions"`
-	Proxies  []Proxy      `json:"proxies"`
-	Keys     []Key        `json:"keys"`
-	Settings Settings     `json:"settings"`
-	Audit    []AuditEntry `json:"audit"`
+	Version  int            `json:"version"`
+	Users    []User         `json:"users"`
+	Invites  []Invite       `json:"invites"`
+	Sessions []Session      `json:"sessions"`
+	Proxies  []Proxy        `json:"proxies"`
+	Keys     []Key          `json:"keys"`
+	Tunnels  []Tunnel       `json:"tunnels,omitempty"`
+	Subs     []Subscription `json:"subscriptions,omitempty"`
+	Settings Settings       `json:"settings"`
+	Audit    []AuditEntry   `json:"audit"`
 }
 
 // HasSuper reports whether a super admin with a password exists.
@@ -189,6 +226,45 @@ func (s *State) Proxy(id string) *Proxy {
 		}
 	}
 	return nil
+}
+
+// Tunnel returns a tunnel by ID, or nil.
+func (s *State) Tunnel(id string) *Tunnel {
+	for i := range s.Tunnels {
+		if s.Tunnels[i].ID == id {
+			return &s.Tunnels[i]
+		}
+	}
+	return nil
+}
+
+// Sub returns a subscription by ID, or nil.
+func (s *State) Sub(id string) *Subscription {
+	for i := range s.Subs {
+		if s.Subs[i].ID == id {
+			return &s.Subs[i]
+		}
+	}
+	return nil
+}
+
+// Unroute removes route elements that point at nothing.
+func (s *State) Unroute() {
+	for i := range s.Proxies {
+		p := &s.Proxies[i]
+		p.Route = slices.DeleteFunc(p.Route, func(el string) bool {
+			switch {
+			case strings.HasPrefix(el, "t:"):
+				return s.Tunnel(el[2:]) == nil
+			case strings.HasPrefix(el, "s:"):
+				return s.Sub(el[2:]) == nil
+			}
+			return false
+		})
+		if len(p.Route) == 0 {
+			p.Route = nil
+		}
+	}
 }
 
 // Key returns the key with an ID, or nil.

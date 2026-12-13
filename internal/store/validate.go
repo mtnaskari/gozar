@@ -118,6 +118,13 @@ func CleanEmail(s string) (string, error) {
 	return s, nil
 }
 
+// Limits on what the state holds.
+const (
+	MaxTunnels = 1000
+	MaxSubs    = 50
+	MaxRoute   = 8
+)
+
 // Validate checks the whole state for things that must never be true at once.
 func (s *State) Validate() error {
 	hosts := map[string]string{}
@@ -160,6 +167,47 @@ func (s *State) Validate() error {
 	for _, inv := range s.Invites {
 		if inv.UserID == "" && users[inv.Username] {
 			return invalid("username_taken", "the username %q is taken", inv.Username)
+		}
+	}
+	if len(s.Tunnels) > MaxTunnels {
+		return invalid("too_many", "at most %d tunnels", MaxTunnels)
+	}
+	if len(s.Subs) > MaxSubs {
+		return invalid("too_many", "at most %d subscriptions", MaxSubs)
+	}
+	subs := map[string]bool{}
+	for _, sb := range s.Subs {
+		subs[sb.ID] = true
+		if sb.URL == "" {
+			return invalid("bad_request", "subscription %q has no URL", sb.Name)
+		}
+	}
+	tunnels := map[string]bool{}
+	for _, t := range s.Tunnels {
+		tunnels[t.ID] = true
+		if t.Link == "" {
+			return invalid("bad_request", "tunnel %q has no link", t.Name)
+		}
+		if t.SubID != "" && !subs[t.SubID] {
+			return invalid("bad_request", "tunnel %q belongs to a subscription that does not exist", t.Name)
+		}
+	}
+	for _, p := range s.Proxies {
+		if len(p.Route) > MaxRoute {
+			return invalid("route_invalid", "a route has at most %d steps", MaxRoute)
+		}
+		seen := map[string]bool{}
+		for _, el := range p.Route {
+			ok := el == "direct" ||
+				(strings.HasPrefix(el, "t:") && tunnels[el[2:]]) ||
+				(strings.HasPrefix(el, "s:") && subs[el[2:]])
+			if !ok {
+				return invalid("route_invalid", "proxy %q is routed through a tunnel that does not exist", p.Name)
+			}
+			if seen[el] {
+				return invalid("route_invalid", "proxy %q has the same step twice in its route", p.Name)
+			}
+			seen[el] = true
 		}
 	}
 	hashes := map[string]bool{}

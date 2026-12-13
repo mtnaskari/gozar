@@ -135,9 +135,11 @@ type Snapshot struct {
 	PanelDomain   string
 	HidePanelByIP bool
 	Email         string
-	proxies       map[string]*LiveProxy // by ID
-	byDomain      map[string]*LiveProxy
-	keys          map[string]*LiveKey // by hash
+	// Tunnels are the enabled tunnels.
+	Tunnels  []Tunnel
+	proxies  map[string]*LiveProxy // by ID
+	byDomain map[string]*LiveProxy
+	keys     map[string]*LiveKey // by hash
 }
 
 // LiveProxy is a proxy as the request path sees it.
@@ -174,6 +176,11 @@ func (s *Store) build(st *State) *Snapshot {
 		snap.proxies[p.ID] = lp
 		if p.Domain != "" {
 			snap.byDomain[p.Domain] = lp
+		}
+	}
+	for _, t := range st.Tunnels {
+		if !t.Disabled {
+			snap.Tunnels = append(snap.Tunnels, t)
 		}
 	}
 	for _, k := range st.Keys {

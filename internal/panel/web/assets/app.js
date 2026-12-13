@@ -87,6 +87,7 @@ function s(tag, attrs, ...children) {
 }
 
 const icons = {
+  more: "M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
   dashboard: "M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z",
   proxies: "M12 2a10 10 0 100 20 10 10 0 000-20zm6.9 6h-3a15.7 15.7 0 00-1.4-3.6A8 8 0 0118.9 8zM12 4c.8 1.2 1.5 2.5 1.9 4h-3.8c.4-1.5 1.1-2.8 1.9-4zM4.3 14a8.2 8.2 0 010-4h3.4a16.5 16.5 0 000 4zm.8 2h3a15.7 15.7 0 001.4 3.6A8 8 0 015.1 16zm3-8h-3a8 8 0 014.3-3.6A15.7 15.7 0 008.1 8zM12 20c-.8-1.2-1.5-2.5-1.9-4h3.8c-.4 1.5-1.1 2.8-1.9 4zm2.3-6H9.7a14.7 14.7 0 010-4h4.6a14.7 14.7 0 010 4zm.3 5.6c.6-1.1 1.1-2.3 1.4-3.6h3a8 8 0 01-4.4 3.6zm1.7-5.6a16.5 16.5 0 000-4h3.4a8.2 8.2 0 010 4z",
   users: "M16 11a3 3 0 100-6 3 3 0 000 6zm-8 0a3 3 0 100-6 3 3 0 000 6zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0h-1c1.2.8 2 2 2 3.5V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z",
@@ -103,6 +104,9 @@ const icons = {
   lang: "M12.9 15.1l-2.5-2.5v-.1A17.4 17.4 0 0014.1 6H17V4h-7V2H8v2H1v2h11.2A15.7 15.7 0 019 11.4 15.7 15.7 0 016.7 8h-2a17.5 17.5 0 003 4.5L2.6 17.6 4 19l5-5 3.1 3.1zM18.5 10h-2L12 22h2l1.1-3h4.8l1.1 3h2zm-2.6 7l1.6-4.3 1.6 4.3z",
   logout: "M10.1 15.6L11.5 17l5-5-5-5-1.4 1.4 2.6 2.6H3v2h9.7zM19 3H5a2 2 0 00-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 002 2h14a2 2 0 002-2V5a2 2 0 00-2-2z",
   warn: "M1 21h22L12 2zm12-3h-2v-2h2zm0-4h-2v-4h2z",
+  tunnel: "M12 3a9 9 0 00-9 9v9h4v-9a5 5 0 0110 0v9h4v-9a9 9 0 00-9-9zm-1 11h2v7h-2z",
+  up: "M12 7.6l-7 7 1.6 1.6 5.4-5.4 5.4 5.4 1.6-1.6z",
+  down: "M12 16.4l7-7-1.6-1.6-5.4 5.4-5.4-5.4L5 9.4z",
 };
 
 function icon(name, cls = "icon") {
@@ -128,7 +132,7 @@ class APIError extends Error {
       if (lang === "en" && this.serverMessage && ["weak_password"].includes(this.code)) return this.serverMessage;
       return t(key);
     }
-    return this.serverMessage || t("err.unknown");
+    return serverText(this.serverMessage) || t("err.unknown");
   }
 }
 
@@ -208,6 +212,8 @@ function route(p) {
       if (p[1] === "new") return superOnly(newProxyView);
       if (p[1]) return proxyView(p[1]);
       return proxiesView();
+    case "tunnels":
+      return superOnly(tunnelsView);
     case "users":
       return superOnly(usersView);
     case "settings":
@@ -224,9 +230,27 @@ function notFound() {
   return h("div", { class: "page" }, h("p", { class: "empty" }, t("err.not_found")));
 }
 
+// labelCells copies each column heading onto its cells, so narrow screens can
+// show a table row as a card with a label before every value.
+function labelCells(scope) {
+  scope.querySelectorAll("table").forEach((tbl) => {
+    const heads = [...tbl.querySelectorAll("thead th")].map((th) => th.textContent.trim());
+    tbl.classList.add("cards-sm");
+    tbl.querySelectorAll("tbody tr").forEach((tr) => {
+      [...tr.children].forEach((td, i) => {
+        if (heads[i]) td.dataset.label = heads[i];
+        else td.classList.add("cell-actions");
+      });
+    });
+  });
+}
+
 function show(seq, view, shell, current) {
   if (seq !== renderSeq) return;
+  labelCells(view);
   root.replaceChildren(shell ? shellView(view, current) : bareView(view));
+  const active = root.querySelector(".nav a.active");
+  if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "center" });
   const focus = root.querySelector("[autofocus]");
   if (focus) focus.focus();
 }
@@ -250,21 +274,39 @@ function shellView(view, current) {
   const items = [
     ["", "dashboard", "navDashboard"],
     ["proxies", "proxies", "navProxies"],
-    ...(me.role === "super" ? [["users", "users", "navUsers"], ["settings", "settings", "navSettings"]] : []),
+    ...(me.role === "super" ? [["tunnels", "tunnel", "navTunnels"], ["users", "users", "navUsers"], ["settings", "settings", "navSettings"]] : []),
     ["activity", "activity", "navActivity"],
     ["account", "account", "navAccount"],
   ];
   const cur = current === "dashboard" ? "" : current;
-  const nav = h("nav", { class: "nav", "aria-label": "main" },
-    items.map(([path, ic, label]) =>
-      h("a", { href: "#/" + path, class: cur === path ? "active" : null, "aria-current": cur === path ? "page" : null }, icon(ic), h("span", {}, t(label)))));
+  // A phone's bottom bar holds at most five items: past that, the first four
+  // and More, which lists the rest. Wider screens show every item.
+  const split = items.length > 5 ? 4 : items.length;
+  const extra = items.slice(split);
+  const link = ([path, ic, label], cls) =>
+    h("a", { href: "#/" + path, class: [cls, cur === path ? "active" : ""].filter(Boolean).join(" ") || null, "aria-current": cur === path ? "page" : null }, icon(ic), h("span", {}, t(label)));
+  const moreActive = extra.some(([path]) => path === cur);
+  const more = extra.length
+    ? h("button", { type: "button", class: "nav-more" + (moreActive ? " active" : ""), "aria-haspopup": "dialog", onclick: () => {
+      const dlg = modal(t("more"), h("div", { class: "more-list" },
+        extra.map((it) => {
+          const a = link(it);
+          a.addEventListener("click", () => dlg.closeModal());
+          return a;
+        })));
+    } }, icon("more"), h("span", {}, t("more")))
+    : null;
+  const nav = h("nav", { class: "nav", "aria-label": t("navMain") },
+    items.slice(0, split).map((it) => link(it)),
+    extra.map((it) => link(it, "nav-extra")),
+    more);
   return h("div", { class: "shell" },
     h("header", { class: "top" },
       h("a", { class: "brand", href: "#/" }, logo(), t("appName")),
       h("div", { class: "top-end" },
         h("span", { class: "who" }, me.username, me.role === "super" ? h("span", { class: "badge" }, t("superAdmin")) : null),
         langButton(),
-        h("button", { class: "ghost", type: "button", onclick: signOut, title: t("signOut") }, icon("logout"), h("span", { class: "hide-sm" }, t("signOut"))))),
+        h("button", { class: "ghost", type: "button", onclick: signOut, title: t("signOut"), "aria-label": t("signOut") }, icon("logout"), h("span", { class: "hide-sm" }, t("signOut"))))),
     nav,
     h("main", { class: "main" }, view));
 }
@@ -682,7 +724,7 @@ async function proxyView(id) {
   page.append(keysCard);
 
   page.append(h("section", { class: "card" }, h("h2", {}, t("recentFailures")), failureList(d.failures, false)));
-  if (isSuper) page.append(proxySettings(p));
+  if (isSuper) page.append(proxySettings(p, await api("GET", "/tunnels")));
   return page;
 }
 
@@ -713,8 +755,9 @@ function newKeyDialog(p, base) {
   });
 }
 
-function proxySettings(p) {
+function proxySettings(p, tun) {
   const card = h("section", { class: "card" }, h("h2", {}, t("proxySettings")));
+  card.append(routeBlock(p, tun));
   card.append(domainBlock({
     current: p.domain,
     save: (domain) => api("PATCH", "/proxies/" + encodeURIComponent(p.id), { domain }),
@@ -746,6 +789,231 @@ function proxySettings(p) {
   });
   card.append(del);
   return card;
+}
+
+// ---------- tunnels ----------
+
+function healthText(hl) {
+  if (!hl || hl.state === "unknown") return h("span", { class: "health unknown" }, h("i", { class: "dot" }), t("stUnknown"));
+  if (hl.state === "up") return h("span", { class: "health up" }, h("i", { class: "dot" }), t("stUp"), " · ", t("msN", { n: num(hl.latency_ms) }));
+  return h("span", { class: "health down", title: serverText(hl.error) }, h("i", { class: "dot" }), t("stDown"));
+}
+
+// routeLabel names one route step.
+function routeLabel(el, tun) {
+  if (el === "direct") return h("span", {}, t("routeDirect"));
+  if (el.startsWith("s:")) {
+    const sb = tun.subscriptions.find((x) => x.id === el.slice(2));
+    return h("span", {}, t("routeSub", { name: sb ? sb.name : "?" }));
+  }
+  const tn = tun.tunnels.find((x) => x.id === el.slice(2));
+  if (!tn) return h("span", {}, "?");
+  return h("span", { class: "route-tunnel" }, h("span", { class: "strong" }, tn.name), " ",
+    h("span", { class: "badge" }, tn.protocol), " ", healthText(tn.health));
+}
+
+function routeBlock(p, tun) {
+  const box = h("div", { class: "setting" });
+  let steps = (p.route || ["direct"]).slice();
+  const msg = formMessage();
+  const draw = () => {
+    const list = h("ol", { class: "route" }, steps.map((el, i) => h("li", {},
+      h("span", { class: "route-n" }, num(i + 1)),
+      routeLabel(el, tun),
+      h("span", { class: "row-actions step-actions" },
+        h("button", { type: "button", class: "ghost small", title: t("moveUp"), "aria-label": t("moveUp"), disabled: i === 0, onclick: () => {
+          [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]];
+          draw();
+        } }, icon("up")),
+        h("button", { type: "button", class: "ghost small", title: t("moveDown"), "aria-label": t("moveDown"), disabled: i === steps.length - 1, onclick: () => {
+          [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]];
+          draw();
+        } }, icon("down")),
+        h("button", { type: "button", class: "ghost small", title: t("removeStep"), "aria-label": t("removeStep"), disabled: steps.length === 1, onclick: () => {
+          steps.splice(i, 1);
+          draw();
+        } }, icon("cross"))))));
+    const options = [];
+    if (!steps.includes("direct")) options.push(h("option", { value: "direct" }, t("routeDirect")));
+    const subs = tun.subscriptions.filter((x) => !steps.includes("s:" + x.id));
+    if (subs.length) options.push(h("optgroup", { label: t("subscriptions") }, subs.map((x) => h("option", { value: "s:" + x.id }, t("routeSub", { name: x.name })))));
+    const tns = tun.tunnels.filter((x) => !x.disabled && !steps.includes("t:" + x.id));
+    if (tns.length) options.push(h("optgroup", { label: t("tunnelsTitle") }, tns.map((x) => h("option", { value: "t:" + x.id }, `${x.name} (${x.protocol})`))));
+    const pick = h("select", {}, options);
+    const adder = options.length ? h("div", { class: "with-button" }, pick,
+      h("button", { type: "button", onclick: () => {
+        if (pick.value) steps.push(pick.value);
+        draw();
+      } }, icon("plus"), t("routeAddStep"))) : null;
+    const save = h("button", { type: "button", class: "primary", onclick: async () => {
+      msg.clear();
+      try {
+        await api("PATCH", "/proxies/" + encodeURIComponent(p.id), { route: steps });
+        p.route = steps.slice();
+        msg.ok(t("saved"));
+      } catch (e) {
+        msg.error(e);
+      }
+    } }, t("save"));
+    const noTunnels = !tun.tunnels.length;
+    box.replaceChildren(
+      h("h3", {}, icon("tunnel"), t("routeTitle")),
+      h("p", { class: "help" }, t("routeHelp")),
+      list,
+      noTunnels ? h("p", { class: "note" }, t("routeNoTunnels"), " ", h("a", { href: "#/tunnels" }, t("goTunnels"))) : adder,
+      msg,
+      noTunnels ? null : h("div", { class: "actions" }, save));
+  };
+  draw();
+  return box;
+}
+
+async function tunnelsView() {
+  const d = await api("GET", "/tunnels");
+  const page = h("div", { class: "page" },
+    h("div", { class: "page-head" }, h("h1", {}, t("tunnelsTitle")),
+      h("div", { class: "actions" },
+        h("button", { type: "button", class: "primary", onclick: addTunnelDialog }, icon("plus"), t("addTunnel")),
+        h("button", { type: "button", onclick: addSubDialog }, icon("plus"), t("addSub")))),
+    h("p", { class: "help lead" }, t("tunnelsIntro")));
+
+  if (!d.tunnels.length && !d.subscriptions.length) {
+    page.append(h("section", { class: "card empty-card" }, h("p", {}, t("noTunnels"))));
+    return page;
+  }
+
+  if (d.subscriptions.length) {
+    page.append(h("section", { class: "card" }, h("h2", {}, t("subscriptions")),
+      h("div", { class: "table-wrap" }, h("table", {},
+        h("thead", {}, h("tr", {}, h("th", {}, t("proxyName")), h("th", {}, t("tunnelCount")), h("th", {}, t("lastUpdate")), h("th", {}, t("usedBy")), h("th", {}))),
+        h("tbody", {}, d.subscriptions.map((sb) => h("tr", {},
+          h("td", {}, h("div", { class: "strong" }, sb.name), h("div", { class: "help mono", dir: "ltr" }, sb.host)),
+          h("td", { class: "num" }, num(sb.count)),
+          h("td", {}, h("div", {}, ago(sb.updated)), h("div", { class: "help" }, t("subEvery"), " ", t("hoursN", { n: num(sb.every_hours) })),
+            sb.error ? h("div", { class: "bad-text" }, icon("warn", "icon small"), serverText(sb.error)) : null),
+          h("td", {}, sb.used_by.length ? sb.used_by.join("، ") : h("span", { class: "help" }, t("nobody"))),
+          h("td", { class: "end" }, h("span", { class: "row-actions" },
+            h("button", { type: "button", class: "small", onclick: async (ev) => {
+              ev.target.disabled = true;
+              try {
+                await api("POST", `/subscriptions/${encodeURIComponent(sb.id)}/refresh`);
+              } catch (e) {
+                alertError(e);
+              }
+              render();
+            } }, t("refreshNow")),
+            h("button", { type: "button", class: "danger small", onclick: async () => {
+              if (!(await confirmBox(t("deleteSubConfirm", { name: sb.name, n: num(sb.count) }), t("delete")))) return;
+              try {
+                await api("DELETE", "/subscriptions/" + encodeURIComponent(sb.id));
+                render();
+              } catch (e) {
+                alertError(e);
+              }
+            } }, t("delete")))))))))));
+  }
+
+  const subName = (id) => (d.subscriptions.find((x) => x.id === id) || {}).name || "?";
+  const checkAll = h("button", { type: "button", onclick: async () => {
+    checkAll.disabled = true;
+    checkAll.replaceChildren(icon("wait", "icon spin"), t("checkAll"));
+    try {
+      await api("POST", "/tunnels/check", { ids: [] });
+    } catch (e) {
+      alertError(e);
+    }
+    render();
+  } }, icon("wait"), t("checkAll"));
+  page.append(h("section", { class: "card" },
+    h("div", { class: "card-head" }, h("h2", {}, t("tunnelsTitle")), checkAll),
+    h("div", { class: "table-wrap" }, h("table", {},
+      h("thead", {}, h("tr", {}, h("th", {}, t("proxyName")), h("th", {}, t("status")), h("th", {}, t("source")), h("th", {}, t("usedBy")), h("th", {}))),
+      h("tbody", {}, d.tunnels.map((tn) => {
+        const on = h("input", { type: "checkbox", checked: !tn.disabled, "aria-label": t("tunnelOn"), onchange: async () => {
+          try {
+            await api("PATCH", "/tunnels/" + encodeURIComponent(tn.id), { disabled: !on.checked });
+            render();
+          } catch (e) {
+            on.checked = !on.checked;
+            alertError(e);
+          }
+        } });
+        return h("tr", { class: tn.disabled ? "muted" : null },
+          h("td", {}, h("div", {}, h("span", { class: "strong" }, tn.name), " ", h("span", { class: "badge" }, tn.protocol)),
+            h("div", { class: "help mono", dir: "ltr" }, tn.server, tn.network ? " · " + tn.network : "", tn.security ? " · " + tn.security : "")),
+          h("td", {}, tn.disabled ? h("span", { class: "help" }, t("tunnelOff")) : healthText(tn.health),
+            !tn.disabled && tn.health.state === "down" && tn.health.error ? h("div", { class: "help" }, serverText(tn.health.error)) : null),
+          h("td", {}, tn.sub_id ? subName(tn.sub_id) : h("span", { class: "help" }, t("byHand"))),
+          h("td", {}, tn.used_by.length ? tn.used_by.join("، ") : h("span", { class: "help" }, t("nobody"))),
+          h("td", { class: "end" }, h("span", { class: "row-actions" },
+            tn.disabled ? null : h("button", { type: "button", class: "small", onclick: async (ev) => {
+              ev.target.disabled = true;
+              try {
+                await api("POST", "/tunnels/check", { ids: [tn.id] });
+              } catch (e) {
+                alertError(e);
+              }
+              render();
+            } }, t("checkOne")),
+            h("label", { class: "switch small chip" }, on, h("span", {}, t("tunnelOn"))),
+            tn.sub_id ? null : h("button", { type: "button", class: "danger small", onclick: async () => {
+              if (!(await confirmBox(t("deleteTunnelConfirm", { name: tn.name }), t("delete")))) return;
+              try {
+                await api("DELETE", "/tunnels/" + encodeURIComponent(tn.id));
+                render();
+              } catch (e) {
+                alertError(e);
+              }
+            } }, t("delete")))));
+      }))))));
+  return page;
+}
+
+function addTunnelDialog() {
+  const msg = formMessage();
+  const links = h("textarea", { rows: "6", dir: "ltr", class: "mono", required: true, autofocus: true, spellcheck: "false", autocomplete: "off",
+    placeholder: "vless://…\nss://…\nwireguard://…" });
+  const name = h("input", { type: "text", maxlength: "60" });
+  const form = h("form", {},
+    field(t("tunnelLinks"), links, t("tunnelLinksHelp")),
+    field(t("tunnelNameOpt"), name, t("tunnelNameHelp")),
+    h("p", { class: "note" }, t("tunnelSecret")),
+    msg,
+    h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, t("addTunnel"))));
+  const dlg = modal(t("addTunnel"), form, () => render());
+  onSubmit(form, msg, async () => {
+    const out = await api("POST", "/tunnels", { links: links.value, name: name.value });
+    links.value = "";
+    form.replaceWith(h("div", {},
+      h("p", { class: out.added.length ? "alert good" : "alert warn" }, icon(out.added.length ? "check" : "warn"),
+        out.added.length ? t("tunnelsAdded", { n: num(out.added.length) }) : t("tunnelsNone")),
+      out.errors.length ? h("ul", { class: "line-errors" }, out.errors.map((x) => h("li", {}, h("span", { class: "strong" }, t("lineN", { n: num(x.line) })), ": ", h("span", { dir: lang === "fa" ? null : "ltr" }, serverText(x.error))))) : null,
+      h("div", { class: "actions" }, h("button", { type: "button", class: "primary", onclick: () => dlg.closeModal() }, t("done")))));
+  });
+}
+
+function addSubDialog() {
+  const msg = formMessage();
+  const url = h("input", { type: "url", dir: "ltr", required: true, autofocus: true, spellcheck: "false", autocomplete: "off", placeholder: "https://" });
+  const name = h("input", { type: "text", maxlength: "60" });
+  const every = h("select", {}, [1, 3, 6, 12, 24].map((n) => h("option", { value: String(n), selected: n === 12 }, t("hoursN", { n: num(n) }))));
+  const form = h("form", {},
+    field(t("subURL"), url, t("subURLHelp")),
+    field(t("tunnelNameOpt"), name),
+    field(t("subEvery"), every),
+    h("p", { class: "note" }, t("tunnelSecret")),
+    msg,
+    h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, t("addSub"))));
+  const dlg = modal(t("addSub"), form, () => render());
+  onSubmit(form, msg, async () => {
+    const body = { url: url.value, every_hours: Number(every.value) };
+    if (name.value.trim()) body.name = name.value;
+    const out = await api("POST", "/subscriptions", body);
+    form.replaceWith(h("div", {},
+      h("p", { class: "alert good" }, icon("check"), t("subAdded", { n: num(out.count) })),
+      out.skipped ? h("p", { class: "help" }, t("subSkipped", { n: num(out.skipped) })) : null,
+      h("div", { class: "actions" }, h("button", { type: "button", class: "primary", onclick: () => dlg.closeModal() }, t("done")))));
+  });
 }
 
 // domainBlock is the three-step domain wizard, for a proxy or the panel.

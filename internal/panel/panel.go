@@ -55,6 +55,8 @@ type Options struct {
 	// TrustedProxies are the addresses of front proxies (nginx, a CDN) whose
 	// X-Forwarded-For header is believed for rate limits.
 	TrustedProxies []netip.Prefix
+	// Tunnels runs the tunnels. Nil turns tunnel features off.
+	Tunnels Tunnels
 	// Now is the clock, for tests.
 	Now func() time.Time
 }
@@ -138,6 +140,15 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/users/{id}", s.super(s.deleteUser))
 	m.HandleFunc("POST /api/users/{id}/reset", s.super(s.resetUser))
 	m.HandleFunc("GET /api/audit", s.super(s.audit))
+	m.HandleFunc("GET /api/tunnels", s.super(s.listTunnels))
+	m.HandleFunc("POST /api/tunnels", s.super(s.addTunnels))
+	m.HandleFunc("POST /api/tunnels/check", s.super(s.checkTunnels))
+	m.HandleFunc("PATCH /api/tunnels/{id}", s.super(s.updateTunnel))
+	m.HandleFunc("DELETE /api/tunnels/{id}", s.super(s.deleteTunnel))
+	m.HandleFunc("POST /api/subscriptions", s.super(s.addSub))
+	m.HandleFunc("PATCH /api/subscriptions/{id}", s.super(s.updateSub))
+	m.HandleFunc("DELETE /api/subscriptions/{id}", s.super(s.deleteSub))
+	m.HandleFunc("POST /api/subscriptions/{id}/refresh", s.super(s.refreshSubHandler))
 }
 
 // ServeHTTP serves the panel on the hosts it belongs to.
@@ -277,8 +288,11 @@ func errForbidden() error {
 func errBad(code, msg string) error { return &httpError{http.StatusBadRequest, code, msg} }
 
 // readJSON decodes a small JSON body into v.
-func readJSON(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 64<<10))
+func readJSON(r *http.Request, v any) error { return readJSONMax(r, v, 64<<10) }
+
+// readJSONMax is readJSON with another size limit.
+func readJSONMax(r *http.Request, v any, limit int64) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return errBad("bad_request", "the request body is not valid JSON for this action")

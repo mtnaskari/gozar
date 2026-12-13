@@ -19,11 +19,16 @@ import (
 	"github.com/mtnaskari/gozar/internal/proxy"
 	"github.com/mtnaskari/gozar/internal/stats"
 	"github.com/mtnaskari/gozar/internal/store"
+	"github.com/mtnaskari/gozar/internal/tunnel"
 	"github.com/mtnaskari/gozar/internal/vault"
 )
 
 // Prewarm asks for the certificates of known domains at start. Tests turn it off.
 var Prewarm = true
+
+// TunnelProbeURL is fetched through each tunnel to check it. Empty uses
+// tunnel.DefaultProbeURL; tests point it at a local server.
+var TunnelProbeURL string
 
 // SaveInterval is how often counters are written to disk.
 var SaveInterval = time.Minute
@@ -68,14 +73,30 @@ func Run(ctx context.Context, o Options) error {
 	if err != nil {
 		return fmt.Errorf("certificates: %w", err)
 	}
+	tm, err := tunnel.New(tunnel.Options{Log: log, Direct: proxy.NewTransport(), ProbeURL: TunnelProbeURL})
+	if err != nil {
+		return err
+	}
+	defer tm.Close()
+	syncTunnels := func(snap *store.Snapshot) {
+		specs := make([]tunnel.Spec, 0, len(snap.Tunnels))
+		for _, t := range snap.Tunnels {
+			specs = append(specs, tunnel.Spec{ID: t.ID, SubID: t.SubID, Link: t.Link})
+		}
+		tm.Sync(specs)
+	}
+	st.OnChange(syncTunnels)
+	syncTunnels(st.Snapshot())
+
 	checks := panel.NewChecks()
 	pn := panel.New(panel.Options{
-		Store: st, Stats: rec, Log: log, Certs: certs, Setup: setup, Checks: checks,
+		Store: st, Stats: rec, Log: log, Certs: certs, Setup: setup, Checks: checks, Tunnels: tm,
 		Version: o.Version, Insecure: cfg.TLS == config.TLSOff, TrustedProxies: cfg.Trusted(),
 	})
 	h := proxy.New(proxy.Options{
 		Store: st, Stats: rec, Log: log, Panel: pn,
 		MaxBody: cfg.MaxBody(), LogRequests: cfg.LogRequests,
+		Transport: func(p *store.LiveProxy) http.RoundTripper { return tm.Route(p.Route) },
 	})
 	// The domain check fetches /.well-known/gozar-check/ over plain HTTP: on
 	// port 80 with tls: auto, on the one listener with tls: off.
@@ -146,6 +167,7 @@ func Run(ctx context.Context, o Options) error {
 
 	var wg sync.WaitGroup
 	wg.Go(func() { saveStats(ctx, log, rec) })
+	wg.Go(func() { pn.RunSubscriptions(ctx, 5*time.Minute) })
 
 	<-ctx.Done()
 	log.Info("shutting down")

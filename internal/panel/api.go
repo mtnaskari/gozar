@@ -69,8 +69,10 @@ type proxyView struct {
 	Disabled      bool       `json:"disabled"`
 	Created       time.Time  `json:"created"`
 	Perm          store.Perm `json:"perm"`
-	ActiveKeys    int        `json:"active_keys"`
-	Stats         summary    `json:"stats"`
+	// Route is shown to super admins only: it names tunnels.
+	Route      []string `json:"route,omitempty"`
+	ActiveKeys int      `json:"active_keys"`
+	Stats      summary  `json:"stats"`
 }
 
 func (s *Server) proxyView(st *store.State, p *store.Proxy, u *store.User, now time.Time) proxyView {
@@ -87,8 +89,18 @@ func (s *Server) proxyView(st *store.State, p *store.Proxy, u *store.User, now t
 	return proxyView{
 		ID: p.ID, Name: p.Name, Service: p.Service, Upstream: p.Upstream, Kind: p.Kind, Domain: p.Domain,
 		RedirectHosts: p.RedirectHosts, Disabled: p.Disabled, Created: p.Created, Perm: perm, ActiveKeys: active,
-		Stats: summarize(s.o.Stats.Proxy(p.ID, now), now),
+		Stats: summarize(s.o.Stats.Proxy(p.ID, now), now), Route: routeFor(u, p),
 	}
+}
+
+func routeFor(u *store.User, p *store.Proxy) []string {
+	if u.Role != store.RoleSuper {
+		return nil
+	}
+	if len(p.Route) == 0 {
+		return []string{"direct"}
+	}
+	return p.Route
 }
 
 // visible returns copies of the proxies the user may see, by name.
@@ -250,6 +262,7 @@ type proxyInput struct {
 	Domain        *string  `json:"domain"`
 	Disabled      *bool    `json:"disabled"`
 	RedirectHosts []string `json:"redirect_hosts"`
+	Route         []string `json:"route"`
 }
 
 func cleanHosts(hosts []string) ([]string, error) {
@@ -333,6 +346,13 @@ func applyProxyInput(p *store.Proxy, in *proxyInput) error {
 			return err
 		}
 		p.RedirectHosts = hosts
+	}
+	if in.Route != nil {
+		// Checked against the tunnels that exist by State.Validate.
+		p.Route = nil
+		if len(in.Route) != 1 || in.Route[0] != "direct" {
+			p.Route = slices.Clone(in.Route)
+		}
 	}
 	return nil
 }

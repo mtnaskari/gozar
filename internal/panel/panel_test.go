@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +16,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +25,7 @@ import (
 	"github.com/mtnaskari/gozar/internal/auth"
 	"github.com/mtnaskari/gozar/internal/stats"
 	"github.com/mtnaskari/gozar/internal/store"
+	"github.com/mtnaskari/gozar/internal/tunnel"
 	"github.com/mtnaskari/gozar/internal/vault"
 )
 
@@ -47,6 +51,29 @@ type env struct {
 	panel *Server
 	mu    sync.Mutex
 	now   time.Time
+
+	tunnels fakeTunnels
+}
+
+// fakeTunnels serves a subscription body set by the test.
+type fakeTunnels struct {
+	mu   sync.Mutex
+	body string
+	err  error
+}
+
+func (f *fakeTunnels) Health() map[string]tunnel.Health    { return map[string]tunnel.Health{} }
+func (f *fakeTunnels) CheckNow(context.Context, ...string) {}
+func (f *fakeTunnels) Fetch(context.Context, string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return []byte(f.body), f.err
+}
+
+func (f *fakeTunnels) serve(body string, err error) {
+	f.mu.Lock()
+	f.body, f.err = body, err
+	f.mu.Unlock()
 }
 
 func newEnv(t *testing.T) *env {
@@ -63,7 +90,7 @@ func newEnv(t *testing.T) *env {
 	}
 	e.panel = New(Options{
 		Store: e.store, Stats: rec, Log: slog.New(slog.DiscardHandler), Certs: fakeCerts{},
-		Setup: e.setup, Checks: NewChecks(), Version: "test", Insecure: true,
+		Setup: e.setup, Checks: NewChecks(), Version: "test", Insecure: true, Tunnels: &e.tunnels,
 		Now: func() time.Time { e.mu.Lock(); defer e.mu.Unlock(); return e.now },
 	})
 	e.srv = httptest.NewServer(e.panel)
@@ -575,4 +602,178 @@ func TestClientIP(t *testing.T) {
 			t.Errorf("%s %q: %s, want %s", c.remote, c.xff, got, c.want)
 		}
 	}
+}
+
+const (
+	tUUID = "b831381d-6324-4d53-ad4f-8cda48b30811"
+	linkA = "vless://" + tUUID + "@a.example.com:443?security=tls&type=ws&path=%2Fw#Server%20A"
+	linkB = "trojan://secret-pass@b.example.com:443#B"
+	linkC = "ss://YWVzLTEyOC1nY206cHc@c.example.com:8388#C"
+)
+
+func TestTunnels(t *testing.T) {
+	e := newEnv(t)
+	c := e.superClient()
+	proxyID := c.call("POST", "/api/proxies", map[string]string{"service": "telegram"}).body["id"].(string)
+
+	r := c.call("POST", "/api/tunnels", map[string]string{"links": linkA + "\nnot a link\n" + linkB + "\n" + linkA})
+	if r.status != 200 || len(r.body["added"].([]any)) != 2 || len(r.body["errors"].([]any)) != 1 {
+		t.Fatalf("add: %s", r.raw)
+	}
+	r = c.call("GET", "/api/tunnels", nil)
+	list := r.body["tunnels"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("list: %s", r.raw)
+	}
+	if strings.Contains(r.raw, "secret-pass") || strings.Contains(r.raw, tUUID) {
+		t.Fatal("the list shows a tunnel's credentials")
+	}
+	first := list[0].(map[string]any)
+	if first["name"] != "Server A" || first["protocol"] != "vless" || first["server"] != "a.example.com:443" || first["network"] != "ws" {
+		t.Fatalf("view: %v", first)
+	}
+	tid := first["id"].(string)
+
+	// Route the proxy through the tunnel, then a direct fallback.
+	if r := c.call("PATCH", "/api/proxies/"+proxyID, map[string]any{"route": []string{"t:" + tid, "direct"}}); r.status != 200 {
+		t.Fatalf("route: %s", r.raw)
+	}
+	if r := c.call("PATCH", "/api/proxies/"+proxyID, map[string]any{"route": []string{"t:nope"}}); r.code() != "route_invalid" {
+		t.Fatalf("bad route: %s", r.raw)
+	}
+	if r := c.call("GET", "/api/proxies/"+proxyID, nil); !strings.Contains(r.raw, `"route":["t:`+tid+`","direct"]`) {
+		t.Fatalf("proxy route: %s", r.raw)
+	}
+	if !strings.Contains(c.call("GET", "/api/tunnels", nil).raw, `"used_by":["telegram"]`) {
+		t.Fatal("tunnel doesn't list its proxy")
+	}
+	// Deleting the tunnel takes it out of the route.
+	if r := c.call("DELETE", "/api/tunnels/"+tid, nil); r.status != 200 {
+		t.Fatalf("delete: %s", r.raw)
+	}
+	if r := c.call("GET", "/api/proxies/"+proxyID, nil); !strings.Contains(r.raw, `"route":["direct"]`) {
+		t.Fatalf("route after delete: %s", r.raw)
+	}
+	// Tunnel links are stored only in the sealed state.
+	data, _ := os.ReadFile(filepath.Join(e.dir, store.StateFile))
+	if bytes.Contains(data, []byte("secret-pass")) {
+		t.Fatal("tunnel password in the clear on disk")
+	}
+}
+
+func TestSubscriptions(t *testing.T) {
+	e := newEnv(t)
+	c := e.superClient()
+	proxyID := c.call("POST", "/api/proxies", map[string]string{"service": "telegram"}).body["id"].(string)
+
+	e.tunnels.serve("", errors.New("refused"))
+	if r := c.call("POST", "/api/subscriptions", map[string]any{"url": "https://sub.example.com/abc"}); r.code() != "sub_failed" {
+		t.Fatalf("failed fetch saved: %s", r.raw)
+	}
+	e.tunnels.serve(base64.StdEncoding.EncodeToString([]byte(linkA+"\n"+linkB+"\njunk\n")), nil)
+	r := c.call("POST", "/api/subscriptions", map[string]any{"url": "https://sub.example.com/abc", "every_hours": 6})
+	if r.status != 200 || r.body["count"] != float64(2) || r.body["skipped"] != float64(1) {
+		t.Fatalf("add sub: %s", r.raw)
+	}
+	sid := r.body["id"].(string)
+	if r := c.call("PATCH", "/api/proxies/"+proxyID, map[string]any{"route": []string{"s:" + sid}}); r.status != 200 {
+		t.Fatalf("route: %s", r.raw)
+	}
+	r = c.call("GET", "/api/tunnels", nil)
+	if strings.Contains(r.raw, "/abc") {
+		t.Fatal("the list shows the subscription link")
+	}
+	var bID string
+	for _, x := range r.body["tunnels"].([]any) {
+		if m := x.(map[string]any); m["name"] == "B" {
+			bID = m["id"].(string)
+		}
+	}
+	if r := c.call("DELETE", "/api/tunnels/"+bID, nil); r.code() != "from_subscription" {
+		t.Fatalf("deleting a subscription tunnel: %s", r.raw)
+	}
+	if r := c.call("PATCH", "/api/tunnels/"+bID, map[string]any{"disabled": true}); r.status != 200 {
+		t.Fatalf("disable: %s", r.raw)
+	}
+
+	// The list changes: B stays (same ID, still off), A goes, C comes.
+	e.tunnels.serve(linkB+"\n"+linkC+"\n", nil)
+	e.advance(7 * time.Hour)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.panel.RunSubscriptions(ctx, time.Hour); close(done) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var names []string
+		var bOff bool
+		e.store.Read(func(st *store.State) {
+			for _, t := range st.Tunnels {
+				names = append(names, t.Name)
+				if t.ID == bID {
+					bOff = t.Disabled
+				}
+			}
+		})
+		slices.Sort(names)
+		if slices.Equal(names, []string{"B", "C"}) {
+			if !bOff {
+				t.Fatal("refresh turned a disabled tunnel back on")
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("not refreshed: %v", names)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	// A failed refresh keeps the tunnels and records the error.
+	e.tunnels.serve("", errors.New("blocked"))
+	if r := c.call("POST", "/api/subscriptions/"+sid+"/refresh", nil); r.code() != "sub_failed" {
+		t.Fatalf("refresh error: %s", r.raw)
+	}
+	r = c.call("GET", "/api/tunnels", nil)
+	if len(r.body["tunnels"].([]any)) != 2 || !strings.Contains(r.raw, "blocked") {
+		t.Fatalf("after failed refresh: %s", r.raw)
+	}
+	// Deleting the subscription removes its tunnels and its route step.
+	if r := c.call("DELETE", "/api/subscriptions/"+sid, nil); r.status != 200 {
+		t.Fatalf("delete sub: %s", r.raw)
+	}
+	if r := c.call("GET", "/api/proxies/"+proxyID, nil); !strings.Contains(r.raw, `"route":["direct"]`) {
+		t.Fatalf("route after delete: %s", r.raw)
+	}
+	if n := len(c.call("GET", "/api/tunnels", nil).body["tunnels"].([]any)); n != 0 {
+		t.Fatalf("%d tunnels left", n)
+	}
+}
+
+func TestTunnelsAreSuperOnly(t *testing.T) {
+	e := newEnv(t)
+	c := e.superClient()
+	proxyID := c.call("POST", "/api/proxies", map[string]string{"service": "telegram"}).body["id"].(string)
+	c.call("POST", "/api/tunnels", map[string]string{"links": linkA})
+	m := e.member(c, "member1", map[string]string{proxyID: "keys"})
+	for _, call := range [][2]string{{"GET", "/api/tunnels"}, {"POST", "/api/tunnels/check"}, {"POST", "/api/subscriptions"}} {
+		if r := m.call(call[0], call[1], map[string]any{}); r.status != http.StatusForbidden {
+			t.Errorf("%s %s: %d", call[0], call[1], r.status)
+		}
+	}
+	if r := m.call("GET", "/api/proxies/"+proxyID, nil); strings.Contains(r.raw, "route") {
+		t.Fatalf("member sees the route: %s", r.raw)
+	}
+}
+
+// member invites a member with grants and signs them in.
+func (e *env) member(sup *client, name string, grants map[string]string) *client {
+	e.t.Helper()
+	inv := sup.call("POST", "/api/invites", map[string]any{"username": name, "grants": grants})
+	token, _ := inv.body["token"].(string)
+	m := e.client()
+	if r := m.call("POST", "/api/invite/accept", map[string]string{"token": token, "password": "a good one for them 7"}); r.status != 200 {
+		e.t.Fatalf("accept: %s", r.raw)
+	}
+	return m
 }
