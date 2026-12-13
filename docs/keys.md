@@ -1,61 +1,58 @@
 ---
 title: Access keys
-description: Give each person or app its own gozar access key, share the usage page, and revoke a key that has leaked, all without a restart.
+description: Give each person or app its own gozar key, see how often each one is used, and revoke a key that has leaked, from the panel and without a restart.
 ---
 
 # Access keys
 
 Every request through gozar needs an access key. Without a valid key, gozar answers `404 page not found`, exactly as if nothing were there, so scanners can't even tell it's a proxy.
 
+A key belongs to one proxy. It opens that proxy only, at any of gozar's addresses: the IP, the panel's domain, or the proxy's own domain. A proxy's domain refuses keys of other proxies.
+
+## Make a key
+
+On a proxy's page, press **New key** and give it a name that says who or what uses it, like `sales bot` or `Sara's laptop`. gozar shows:
+
+- the key, like `gz_q3xn5w…`, and
+- a ready-to-use base URL with the key in it.
+
+**Copy them now.** gozar stores only a keyed hash of the key (HMAC-SHA256 with a subkey of the master key) and its last four characters, so it can never show the key again. If a key is lost, make a new one and revoke the old one.
+
+Keys are 160-bit random values, so they can't be guessed.
+
 ## One key per person or app
 
-`gozar init` creates one key, named `admin`. Create a separate key for each teammate, bot or project:
-
-```bash
-sudo gozar key add sara
-```
-
-```text
-Created key "sara":
-
-  gz_q3xn5w…
-
-Its usage page: https://gozar.example.com/gz_q3xn5w…/
-A running gozar accepts it within a few seconds.
-```
-
-Send them the usage page link. It shows their base URL for each service, with code samples, and nothing about other keys.
-
-With separate keys you can:
+Make a separate key for each teammate, bot or project. Then you can:
 
 - **Revoke one** without breaking everyone else.
-- **See who uses what**, if you turn on [`log_requests`](configuration.md): each line names the key.
+- **See who uses what.** The key list shows how many times each key was used and when it was last used. The failure log names the key of each failed request.
 
-```bash
-sudo gozar key list
-sudo gozar key remove sara
-```
+People you invite with **Can manage keys** on a proxy can make and revoke its keys themselves. See [People and access](panel.md#people-and-access).
 
-`key list` shows only the first characters of each key. The full values are in `/etc/gozar/gozar.yaml`, which only root and the `gozar` user can read.
+## Revoke a key
 
-Changes apply within two seconds, with no restart. To apply them at once, run `sudo systemctl reload gozar`.
-
-## Keys are long and random
-
-A key is `gz_` followed by 32 characters from 20 random bytes, so it can't be guessed. gozar compares keys in constant time.
-
-You can also write your own keys in the configuration file: 16 to 128 letters, digits, `_` or `-`. Prefer the generated ones.
+Press **Revoke** next to it. It stops working at once, for every request that comes after. A revoked key stays in the list, greyed out, with who revoked it and when. It can't be turned back on: make a new key instead.
 
 ## When a key leaks
 
-A key appears in URLs, so it can end up in shell history, logs or a screenshot.
+1. Revoke it.
+2. Make a new key and update the code that used the old one.
+3. Look at the proxy's counters and failure log for traffic you don't expect.
 
-1. Create a replacement: `sudo gozar key add sara-2`.
-2. Update the code or person that used the old key.
-3. Remove the old one: `sudo gozar key remove sara`. It stops working within two seconds.
+A leaked gozar key lets someone use your server to reach that one proxy's service. It does not reveal your API tokens: those travel inside each request, from your code to the upstream, and gozar never stores them.
 
-The access key only lets someone use your gozar. It doesn't reveal your API tokens. But anyone with it can send traffic from your server's IP address, so remove leaked keys promptly.
+## Where the key goes
 
-## Your API tokens are separate
+In the path, right after the host:
 
-The gozar key protects your server. The tokens your code sends to the upstream (a Telegram bot token, a GitHub token, an API key) are passed through untouched, and gozar never stores or logs them. See the [security model](security.md).
+```text
+https://tg.example.com/gz_q3xn5w…/bot<TOKEN>/getMe
+```
+
+Or in the `X-Gozar-Key` header, with nothing in the path:
+
+```bash
+curl https://gh-api.example.com/zen -H "X-Gozar-Key: gz_q3xn5w…"
+```
+
+gozar removes the key from the path and the header before forwarding, so the upstream never sees it.

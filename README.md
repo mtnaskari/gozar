@@ -32,40 +32,44 @@ gozar is that tool. You own the server, the keys and the logs, which are off by 
 ## What it does
 
 ```text
-your code ──▶ https://telegram.gozar.example.com/<key>/bot123:ABC/getMe
+your code ──▶ https://tg.example.com/<key>/bot123:ABC/getMe
                    │  your server abroad, running gozar
                    ▼
               https://api.telegram.org/bot123:ABC/getMe
 ```
 
-- **One URL change.** Each service gets its own subdomain, or a path on a single domain. Every SDK that lets you set a base URL works, with no extra library.
-- **One-command install.** `install.sh` installs a single binary, gets HTTPS certificates from Let's Encrypt, and starts a systemd service. Docker works too.
-- **Private by default.** Every request needs an access key, and without one, gozar answers `404` as if nothing were there. It never logs paths, query strings or bodies, and it strips your IP address headers before forwarding.
-- **Works with everything HTTP.** Streaming responses (AI chat streams, server-sent events), WebSockets, large file uploads and redirects all pass through.
-- **Built-in usage page.** Open `https://gozar.example.com/<key>/` for your URLs and copy-ready code for each service.
-- **Keys per person or app.** Give each teammate or project its own key, and revoke one without touching the others. Changes apply without a restart.
-- **Small and boring.** One static Go binary, with the Go standard library plus `golang.org/x/crypto` (for Let's Encrypt) and a YAML parser.
+- **One URL change.** Each proxy has a base URL. Every SDK that lets you set a base URL works, with no extra library.
+- **A web panel, in English and Persian.** Add proxies from a catalog (Telegram, GitHub, OpenAI, Anthropic, Gemini and more) or any HTTP API, simple enough to use without technical knowledge.
+- **Domains and HTTPS from the panel,** like Dokploy. Give the panel and each proxy a domain, and gozar checks DNS, checks the domain reaches the server, and gets a Let's Encrypt certificate, with a tick or a cross for each step.
+- **Keys per person or app.** Each proxy can have many keys. The panel shows how many times each was used, and revokes one at once without touching the others.
+- **People and access.** The first person to sign up, with a setup code from the server, is the super admin. They invite others and choose, per proxy, whether each person can only see it or also manage its keys.
+- **A dashboard.** Requests per proxy, success rate, an hourly chart, and a log of failures with the reason, such as *timed out* or *connection reset*.
+- **Encrypted at rest.** Everything gozar stores is sealed with a master key that only root can read. Keys, sessions and passwords are kept only as hashes. A copy of the data without the key reveals nothing.
+- **Private by default.** Every request needs a key, and without one gozar answers `404` as if nothing were there. It never logs paths, query strings or bodies, and it strips your IP address headers before forwarding.
+- **Works with everything HTTP.** Streaming responses (AI chat streams, server-sent events), WebSockets, large uploads and redirects all pass through.
+- **Small and boring.** One static Go binary, with the Go standard library plus `golang.org/x/crypto` and a YAML parser.
 
 ## Install
 
-On a fresh Linux server outside the filtered network (Ubuntu, Debian or similar, 512 MB of RAM is plenty):
+On a fresh Linux server outside the filtered network (Ubuntu, Debian or similar; 512 MB of RAM is plenty), run the installer as root:
 
-1. Point a domain and a wildcard record at the server:
+```bash
+curl -fsSL https://raw.githubusercontent.com/mtnaskari/gozar/main/install.sh | sudo bash
+```
 
-   | Type | Name | Value |
-   |---|---|---|
-   | A | `gozar.example.com` | your server's IP |
-   | A | `*.gozar.example.com` | your server's IP |
+It prints the panel's address and a one-time setup code:
 
-2. Run the installer as root:
+```text
+Open the panel:  https://203.0.113.5/
+Setup code:      7K3M-QX9P-2WRT-HV4C
+```
 
-   ```bash
-   curl -fsSL https://raw.githubusercontent.com/mtnaskari/gozar/main/install.sh | sudo bash
-   ```
-
-   It asks for your domain and the services you want, then prints your URLs.
+Open the address, check the temporary certificate's fingerprint the installer printed, and sign up with the code. Then add a proxy, make a key, and give the proxy or the panel a domain.
 
 Prefer to read before you run? Download [`install.sh`](install.sh) first, or follow the [manual install](docs/getting-started.md#install-by-hand). To use Docker, see [Docker](docs/docker.md).
+
+> [!NOTE]
+> Coming from gozar 0.1? Its configuration and keys aren't imported. The installer moves the old file to `/etc/gozar/gozar.yaml.0.1.bak`; set your proxies up again in the panel. See [the changelog](CHANGELOG.md).
 
 ## Use it
 
@@ -77,8 +81,8 @@ from telegram.ext import Application
 app = (
     Application.builder()
     .token(BOT_TOKEN)
-    .base_url("https://telegram.gozar.example.com/<key>/bot")
-    .base_file_url("https://telegram.gozar.example.com/<key>/file/bot")
+    .base_url("https://tg.example.com/<key>/bot")
+    .base_file_url("https://tg.example.com/<key>/file/bot")
     .build()
 )
 ```
@@ -86,28 +90,32 @@ app = (
 For anything else, swap the host and add your key:
 
 ```bash
-curl https://github-api.gozar.example.com/<key>/repos/golang/go
+curl https://gh-api.example.com/<key>/repos/golang/go
 ```
 
-`gozar urls` prints the base URL of every service you enabled. [Use it from your code](docs/usage.md) has examples for Telegram, GitHub, OpenAI-compatible SDKs, Python, Node.js, Go and PHP.
+Each proxy's page in the panel shows its base URL and code samples. [Use it from your code](docs/usage.md) has examples for Telegram, GitHub, OpenAI-compatible SDKs, Python, Node.js, Go and PHP.
 
 ## Commands
 
+The panel does the daily work. The command line starts gozar and recovers it:
+
 | Command | What it does |
 |---|---|
-| `gozar init` | Write a new configuration with a fresh access key |
-| `gozar run` | Start the proxy |
-| `gozar urls` | Print your base URLs |
-| `gozar services` | List the built-in services |
-| `gozar add <service>` / `gozar remove <service>` | Enable or disable a service, or add your own upstream |
-| `gozar key add <name>` / `key list` / `key remove <name>` | Manage access keys |
-| `gozar check` | Check the configuration, DNS and that each upstream is reachable |
+| `gozar init` | Write a configuration and a new master key |
+| `gozar run` | Start gozar and its panel |
+| `gozar setup-code` | Print the code for the first sign-up |
+| `gozar reset-admin` | Let the super admin choose a new password (with gozar stopped) |
+| `gozar version` | Print the version |
 
-A running gozar picks up configuration changes within two seconds. See the [command reference](docs/cli-reference.md).
+See the [command reference](docs/cli-reference.md).
+
+## Planned
+
+0.3.0 is planned to add outbound tunnels, for servers that can't reach an upstream directly: Xray protocols (VLESS, VMess, Reality, Shadowsocks, Trojan), WireGuard, and HTTP and SOCKS proxies, with fallback chains, health checks and subscription updates.
 
 ## Documentation
 
-The [documentation site](https://mtnaskari.github.io/gozar/) covers [getting started](docs/getting-started.md), [using it from your code](docs/usage.md), [services](docs/services.md), [configuration](docs/configuration.md), [Docker](docs/docker.md), the [security model](docs/security.md) and [troubleshooting](docs/troubleshooting.md).
+The [documentation site](https://mtnaskari.github.io/gozar/) covers [getting started](docs/getting-started.md), [the panel](docs/panel.md), [domains and HTTPS](docs/domains.md), [using it from your code](docs/usage.md), [services](docs/services.md), [configuration](docs/configuration.md), [Docker](docs/docker.md), the [security model](docs/security.md) and [troubleshooting](docs/troubleshooting.md).
 
 ## Be responsible
 
@@ -124,3 +132,5 @@ gozar is written and maintained by [Matin Askari](https://www.askari.pro) ([@mtn
 ## License
 
 Copyright 2026 Matin Askari. Licensed under [Apache-2.0](LICENSE).
+
+The panel bundles the [Estedad](https://github.com/aminabedi68/Estedad) font (copyright The Estedad Project Authors), licensed under the [SIL Open Font License 1.1](internal/panel/web/assets/fonts/OFL.txt).

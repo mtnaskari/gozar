@@ -138,12 +138,12 @@ ${toc.map((h) => `    <li class="toc-${h.depth}"><a href="#${h.id}">${esc(h.text
 }
 
 const FEATURES = [
-  ["One URL change", "Each service gets its own subdomain. Any SDK that lets you set a base URL works, with no extra library.", '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'],
+  ["One URL change", "Each proxy has a base URL, on your domain or the panel's. Any SDK that lets you set a base URL works, with no extra library.", '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>'],
   ["Private by default", "Every request needs an access key. Without one, gozar answers 404 as if nothing were there.", '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>'],
-  ["Nothing logged", "Paths, query strings and bodies never reach the log, and your IP headers are stripped before forwarding.", '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>'],
+  ["Encrypted at rest", "Everything gozar stores is sealed with a master key that stays root's. Keys and passwords are kept only as hashes. Paths and bodies are never logged.", '<path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/>'],
   ["Streams and sockets", "AI chat streams, server-sent events, WebSockets, large uploads and redirects all pass through.", '<path d="M3 12h4l3-8 4 16 3-8h4"/>'],
-  ["Free HTTPS", "Certificates from Let’s Encrypt for every subdomain, renewed on their own.", '<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>'],
-  ["Keys per person", "Give each teammate or app its own key, and revoke one without a restart or touching the others.", '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>'],
+  ["Domains from the panel", "Give the panel and each proxy a domain in three checked steps, with Let’s Encrypt certificates renewed on their own.", '<path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/>'],
+  ["Keys and people", "Many keys per proxy, each with its own counter and revoke button. Invite people with access to only the proxies they need.", '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>'],
 ];
 
 export function home({ site, nav, descriptions }) {
@@ -168,15 +168,15 @@ ${topbar({ site, base: "", withMenu: false })}
         <pre><code><span class="t-dim">$</span> curl -fsSL <span class="t-str">…/gozar/main/install.sh</span> | sudo bash
 <span class="t-dim">==></span> Checksum verified
 <span class="t-dim">==></span> gozar is running
-<span class="t-dim">$</span> <span class="t-tag">gozar</span> urls
-telegram   <span class="t-str">https://telegram.gozar.example.com/gz_…</span>
-github     <span class="t-str">https://github.gozar.example.com/gz_…</span></code></pre>
+
+Open the panel:  <span class="t-str">https://203.0.113.5/</span>
+Setup code:      <span class="t-tag">7K3M-QX9P-2WRT-HV4C</span></code></pre>
       </div>
       <div class="chat route-card">
         <div class="chat-head">${ICON.gate} bot.py</div>
         <div class="route">
           <span class="from">https://api.telegram.org/bot…</span>
-          <span class="to">https://telegram.gozar.example.com/gz_…/bot…</span>
+          <span class="to">https://tg.example.com/gz_…/bot…</span>
         </div>
         <div class="chat-buttons"><span>no VPN</span><span>no library</span></div>
       </div>
@@ -188,11 +188,11 @@ github     <span class="t-str">https://github.gozar.example.com/gz_…</span></c
   </aside>
 
   <section class="flow" aria-label="How it works">
-    <div class="flow-step"><span class="num">1</span><h3>Point a domain</h3><p>Add <code>gozar.example.com</code> and <code>*.gozar.example.com</code> to a server outside the filtered network.</p></div>
+    <div class="flow-step"><span class="num">1</span><h3>Install</h3><p>One command on a server outside the filtered network. It prints the panel’s address and a setup code. Docker works too.</p></div>
     <div class="flow-arrow" aria-hidden="true"></div>
-    <div class="flow-step"><span class="num">2</span><h3>Install</h3><p>One command installs gozar, gets certificates and starts it. Docker works too.</p></div>
+    <div class="flow-step"><span class="num">2</span><h3>Set it up in the panel</h3><p>In English or Persian: add a proxy, make a key, and give it a domain with free HTTPS.</p></div>
     <div class="flow-arrow" aria-hidden="true"></div>
-    <div class="flow-step"><span class="num">3</span><h3>Change one URL</h3><p>Swap the base URL in your code for the one <code>gozar urls</code> prints. Done.</p></div>
+    <div class="flow-step"><span class="num">3</span><h3>Change one URL</h3><p>Swap the base URL in your code for the one the panel shows. Done.</p></div>
   </section>
 
   <section class="features" aria-label="What it does">

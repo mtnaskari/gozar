@@ -9,28 +9,29 @@ With gozar, you change one thing: the base URL. Requests, responses, headers, st
 
 ## Your base URL
 
-Each service is reachable in two forms. In the examples, `<key>` is your access key, like `gz_4k2m…`.
+Each proxy's page in the panel shows its base URL, with `{KEY}` where your key goes. It's one of:
 
-| Form | URL | When to use it |
+| Address | Base URL | When |
 |---|---|---|
-| **Subdomain** | `https://telegram.gozar.example.com/<key>` | With a domain. Cleanest, and recommended. |
-| **Path** | `https://gozar.example.com/<key>/telegram` | Without a wildcard DNS record, or by IP address. |
+| The proxy's own domain | `https://tg.example.com/<key>` | The proxy has a [domain](domains.md). Recommended. |
+| The panel's domain | `https://gozar.example.com/<key>` | The panel has a domain. Any proxy's key works there. |
+| The server's IP | `https://203.0.113.5/<key>` | For trying it out. Most programs refuse the temporary certificate. |
 
-Both work at the same time. Everything after the base URL is sent to the upstream as is:
+The key decides which proxy a request goes to, so one address serves every proxy. Everything after the key is sent to the upstream as is:
 
 ```text
 https://api.telegram.org/bot123:ABC/getMe
-https://telegram.gozar.example.com/<key>/bot123:ABC/getMe
+https://tg.example.com/<key>/bot123:ABC/getMe
 ```
 
-`gozar urls` prints the base URL of every service, and the page at `https://gozar.example.com/<key>/` shows them with code samples to copy.
+In the examples below, `https://tg.example.com/<key>` stands for the base URL of your Telegram proxy, and so on. `<key>` is the key you made for it, like `gz_4k2m…`.
 
 ### Key in a header instead
 
 If you don't want the key in the URL, leave it out and send it in the `X-Gozar-Key` header. gozar removes the header before forwarding.
 
 ```bash
-curl https://github-api.gozar.example.com/repos/golang/go -H "X-Gozar-Key: <key>"
+curl https://gh-api.example.com/repos/golang/go -H "X-Gozar-Key: <key>"
 ```
 
 This is useful with SDKs that let you set default headers. With the key in the path, everything works with a URL alone, which is why it's the default.
@@ -47,8 +48,8 @@ from telegram.ext import Application
 app = (
     Application.builder()
     .token(TOKEN)
-    .base_url("https://telegram.gozar.example.com/<key>/bot")
-    .base_file_url("https://telegram.gozar.example.com/<key>/file/bot")
+    .base_url("https://tg.example.com/<key>/bot")
+    .base_file_url("https://tg.example.com/<key>/file/bot")
     .build()
 )
 ```
@@ -60,7 +61,7 @@ from aiogram import Bot
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 
-session = AiohttpSession(api=TelegramAPIServer.from_base("https://telegram.gozar.example.com/<key>"))
+session = AiohttpSession(api=TelegramAPIServer.from_base("https://tg.example.com/<key>"))
 bot = Bot(TOKEN, session=session)
 ```
 
@@ -69,15 +70,15 @@ bot = Bot(TOKEN, session=session)
 ```python
 from telebot import apihelper
 
-apihelper.API_URL = "https://telegram.gozar.example.com/<key>/bot{0}/{1}"
-apihelper.FILE_URL = "https://telegram.gozar.example.com/<key>/file/bot{0}/{1}"
+apihelper.API_URL = "https://tg.example.com/<key>/bot{0}/{1}"
+apihelper.FILE_URL = "https://tg.example.com/<key>/file/bot{0}/{1}"
 ```
 
 **Telegraf** (Node.js):
 
 ```js
 const bot = new Telegraf(TOKEN, {
-  telegram: { apiRoot: "https://telegram.gozar.example.com/<key>" },
+  telegram: { apiRoot: "https://tg.example.com/<key>" },
 });
 ```
 
@@ -85,7 +86,7 @@ const bot = new Telegraf(TOKEN, {
 
 ```js
 const bot = new Bot(TOKEN, {
-  client: { apiRoot: "https://telegram.gozar.example.com/<key>" },
+  client: { apiRoot: "https://tg.example.com/<key>" },
 });
 ```
 
@@ -94,20 +95,20 @@ const bot = new Bot(TOKEN, {
 ```js
 const bot = new TelegramBot(TOKEN, {
   polling: true,
-  baseApiUrl: "https://telegram.gozar.example.com/<key>",
+  baseApiUrl: "https://tg.example.com/<key>",
 });
 ```
 
 **Go** with go-telegram-bot-api:
 
 ```go
-bot, err := tgbotapi.NewBotAPIWithAPIEndpoint(token, "https://telegram.gozar.example.com/<key>/bot%s/%s")
+bot, err := tgbotapi.NewBotAPIWithAPIEndpoint(token, "https://tg.example.com/<key>/bot%s/%s")
 ```
 
 **PHP**, or anything else, with plain HTTP:
 
 ```php
-$base = "https://telegram.gozar.example.com/<key>/bot" . $token;
+$base = "https://tg.example.com/<key>/bot" . $token;
 $me = json_decode(file_get_contents("$base/getMe"), true);
 ```
 
@@ -115,71 +116,73 @@ Polling with `getUpdates` works through gozar. A webhook is different: Telegram 
 
 ## GitHub and git
 
-Enable `github`, plus `github-codeload` for archive downloads and `github-raw` for raw files. `gozar init` enables these by default.
+Add the `github` service. Its proxy also reaches the hosts GitHub sends downloads to (`codeload.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` and `raw.githubusercontent.com`), so archive and release downloads follow their redirects through gozar.
+
+In these examples, `https://gh.example.com/<key>` is the base URL of your `github` proxy.
 
 Clone through gozar:
 
 ```bash
-git clone https://github.gozar.example.com/<key>/golang/example.git
+git clone https://gh.example.com/<key>/golang/example.git
 ```
 
 Or send every `github.com` URL on a machine through gozar, so existing clones, Go modules and build tools work unchanged:
 
 ```bash
-git config --global url."https://github.gozar.example.com/<key>/".insteadOf "https://github.com/"
+git config --global url."https://gh.example.com/<key>/".insteadOf "https://github.com/"
 ```
 
-Download an archive or a raw file:
+Download an archive, a release file, or a raw file:
 
 ```bash
-curl -LO https://github.gozar.example.com/<key>/golang/example/archive/refs/heads/master.zip
-curl -O https://github-raw.gozar.example.com/<key>/golang/go/master/README.md
+curl -LO https://gh.example.com/<key>/golang/example/archive/refs/heads/master.zip
+curl -O https://gh.example.com/<key>/_gozar/raw.githubusercontent.com/golang/go/master/README.md
 ```
 
-GitHub redirects archive downloads to `codeload.github.com`, and release downloads to `release-assets.githubusercontent.com`. gozar rewrites a redirect to any **enabled** service so it comes back through gozar. Enable `github-codeload` and `github-assets` to follow them. See [redirects](services.md#redirects).
+GitHub redirects the archive download to `codeload.github.com`. gozar rewrites the redirect to `https://gh.example.com/<key>/_gozar/codeload.github.com/…`, so it comes back through gozar. See [redirects](services.md#redirects).
 
-The GitHub API:
+For the GitHub API, add the `github-api` service:
 
 ```bash
-curl https://github-api.gozar.example.com/<key>/repos/golang/go -H "Authorization: Bearer $GITHUB_TOKEN"
+curl https://gh-api.example.com/<key>/repos/golang/go -H "Authorization: Bearer $GITHUB_TOKEN"
 ```
 
 ## OpenAI-compatible SDKs
 
-Enable the `openai` service. Its base URL needs `/v1` at the end:
+Add the `openai` service. Its base URL needs `/v1` at the end:
 
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://openai.gozar.example.com/<key>/v1")
+client = OpenAI(base_url="https://ai.example.com/<key>/v1")
 ```
 
 ```js
 import OpenAI from "openai";
 
-const client = new OpenAI({ baseURL: "https://openai.gozar.example.com/<key>/v1" });
+const client = new OpenAI({ baseURL: "https://ai.example.com/<key>/v1" });
 ```
 
 Or set it for every tool that reads the environment variable:
 
 ```bash
-export OPENAI_BASE_URL="https://openai.gozar.example.com/<key>/v1"
+export OPENAI_BASE_URL="https://ai.example.com/<key>/v1"
 ```
 
 Streaming responses arrive as they are generated: gozar passes each chunk on at once.
 
-The same pattern works for other OpenAI-compatible APIs. With `groq`, use `…/<key>/openai/v1`. With `openrouter`, use `…/<key>/api/v1`.
+The same pattern works for other OpenAI-compatible APIs. With a `groq` proxy, use `…/<key>/openai/v1`. With `openrouter`, use `…/<key>/api/v1`.
 
 ## Anthropic
 
 ```python
 from anthropic import Anthropic
 
-client = Anthropic(base_url="https://anthropic.gozar.example.com/<key>")
+client = Anthropic(base_url="https://claude.example.com/<key>")
 ```
 
 ```bash
-export ANTHROPIC_BASE_URL="https://anthropic.gozar.example.com/<key>"
+export ANTHROPIC_BASE_URL="https://claude.example.com/<key>"
 ```
 
 ## Google Gemini
@@ -188,7 +191,7 @@ export ANTHROPIC_BASE_URL="https://anthropic.gozar.example.com/<key>"
 from google import genai
 from google.genai import types
 
-client = genai.Client(http_options=types.HttpOptions(base_url="https://gemini.gozar.example.com/<key>"))
+client = genai.Client(http_options=types.HttpOptions(base_url="https://gemini.example.com/<key>"))
 ```
 
 > [!WARNING]
@@ -196,15 +199,11 @@ client = genai.Client(http_options=types.HttpOptions(base_url="https://gemini.go
 
 ## Any other HTTP API
 
-[Add it as a service](services.md#add-your-own), then replace its base URL in your code:
-
-```bash
-gozar add weather --upstream https://api.weather.example
-```
+In the panel, add a proxy with *Another service*: give it a name and the API's base URL, like `https://api.weather.example`. Then replace the base URL in your code:
 
 ```text
 https://api.weather.example/v2/forecast?city=Tehran
-https://weather.gozar.example.com/<key>/v2/forecast?city=Tehran
+https://weather.example.com/<key>/v2/forecast?city=Tehran
 ```
 
 Most libraries take a base URL option. When one doesn't, set the URL where it builds requests, or put gozar's URL in a configuration value or environment variable your code already reads.
@@ -215,6 +214,8 @@ gozar passes the upstream's own errors through unchanged. It adds only these:
 
 | Status | Body | Meaning |
 |---|---|---|
-| 404 | `404 page not found` | Missing or wrong key, or a service that isn't enabled. Deliberately the same as an empty server. |
+| 404 | `404 page not found` | Missing, wrong or revoked key, or a key for another proxy on a proxy's domain. Deliberately the same as an empty server. |
+| 404 | `{"error":{"type":"gozar_error",…}}` | A `/_gozar/<host>/` path for a host the proxy doesn't reach. |
 | 413 | `{"error":{"type":"gozar_error",…}}` | The request body is larger than [`max_body_mb`](configuration.md). |
-| 502 | `{"error":{"type":"gozar_error",…}}` | gozar couldn't reach the upstream. Run `gozar check` on the server. |
+| 502 | `{"error":{"type":"gozar_error",…}}` | gozar couldn't reach the upstream. The panel's failure log says why. |
+| 503 | `{"error":{"type":"gozar_error",…}}` | The proxy is turned off in the panel. |

@@ -1,77 +1,53 @@
 ---
 title: Command reference
-description: Every gozar command and flag, with exit codes.
+description: Every gozar command and flag, with exit codes. Proxies, keys and people are managed in the panel.
 ---
 
 # Command reference
 
-Every command takes `--config PATH`. Without it, gozar uses `$GOZAR_CONFIG`, or `/etc/gozar/gozar.yaml`. Flags can come before or after other arguments.
+The command line only starts gozar and recovers it. Proxies, keys, domains and people are managed in the [panel](panel.md).
 
-Commands that change the configuration need write access to the file, so run them with `sudo` on a server.
+Every command takes `--config PATH`. Without it, gozar uses `$GOZAR_CONFIG`, or `/etc/gozar/gozar.yaml`. On a server, run them with `sudo`.
 
 ## gozar init
 
-Writes a new configuration with a random access key named `admin`, then prints the DNS records you need and your base URLs.
+Writes a configuration and a new master key.
 
 ```bash
-gozar init [--domain DOMAIN] [--services LIST] [--tls MODE] [--email EMAIL] [--listen ADDR] [--force]
+gozar init [--tls auto|off] [--listen ADDR] [--data-dir DIR] [--master-key FILE] [--force]
 ```
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--domain` | none | Base domain, like `gozar.example.com`. |
-| `--services` | `telegram,github,github-api,github-raw,github-codeload` | Comma-separated built-in services. |
-| `--tls` | `auto` with a domain, otherwise `off` | `auto`, `files` or `off`. |
-| `--email` | none | For Let's Encrypt expiry notices. |
-| `--listen` | `:443`, or `:8080` with `--tls off` | Listening address. |
-| `--force` | off | Replace an existing file. Its keys stop working. |
+| `--tls` | `auto` | `auto`: gozar gets HTTPS certificates itself. `off`: plain HTTP, behind another TLS proxy. |
+| `--listen` | `:443`, or `:8080` with `--tls off` | Address for the main listener. |
+| `--data-dir` | `/var/lib/gozar` | Where the encrypted data is kept. |
+| `--master-key` | `/etc/gozar/master.key` | The master key file. Must be outside the data directory. |
+| `--force` | off | Replace an existing configuration file. |
+
+An existing configuration is kept unless you pass `--force`. An existing master key is **always** kept, even with `--force`, since replacing it would make the data unreadable.
 
 ## gozar run
 
-Starts the proxy in the foreground, and stops cleanly on `SIGINT` or `SIGTERM`. It reloads the configuration when the file changes, and on `SIGHUP`. Set `GOZAR_LOG=debug` for more detail.
+Starts gozar and its panel, and serves until it gets `SIGINT` or `SIGTERM`. The installer runs it from systemd. Set `GOZAR_LOG=debug` for more detail in the log.
 
-## gozar urls
+At start, gozar logs the temporary certificate's fingerprint, and a reminder when nobody has signed up yet. Only one gozar can use a data directory at a time.
 
-Prints the base URL of each enabled service, and the usage page.
+## gozar setup-code
 
-| Flag | Meaning |
-|---|---|
-| `--key NAME` | Show URLs for this key. Default: the first key. |
-| `--origin URL` | How clients reach the server, for setups without a domain, like `http://203.0.113.5:8080`. |
+Prints the one-time code for the first sign-up in the panel, like `7K3M-QX9P-2WRT-HV4C`. It exists from the first start until the super admin signs up, or after `reset-admin`. The file is readable only by root and the `gozar` user.
 
-## gozar services
+## gozar reset-admin
 
-Lists the built-in services, marks the enabled ones, and lists services of your own.
-
-## gozar add
+Lets the super admin choose a new password, when it's lost.
 
 ```bash
-gozar add NAME [--upstream URL]
+sudo systemctl stop gozar
+sudo gozar reset-admin
+sudo systemctl start gozar
 ```
 
-Enables a built-in service, or adds your own with `--upstream`. See [services](services.md#add-your-own).
-
-## gozar remove
-
-```bash
-gozar remove NAME
-```
-
-Disables a service. The last service can't be removed.
-
-## gozar key
-
-```bash
-gozar key add NAME
-gozar key list
-gozar key remove NAME
-```
-
-`add` prints the new key and its usage page. `list` shows names and the start of each key. The last key can't be removed. See [access keys](keys.md).
-
-## gozar check
-
-Checks that the configuration is valid, that the domain and every service subdomain resolve (and to the same addresses), and that each upstream answers from this machine. Exits with status 1 if any check fails.
+It clears the super admin's password and two-step sign-in, signs them out everywhere, and prints a new setup code. Sign up with it to choose a new password: the username, proxies, keys and people stay. It refuses to run while gozar is running.
 
 ## gozar version
 
@@ -82,5 +58,7 @@ Prints the version.
 | Code | Meaning |
 |---|---|
 | 0 | Success. |
-| 1 | The command failed, for example an invalid configuration or a failed check. |
-| 2 | Wrong usage: an unknown command or flag, or the wrong number of arguments. |
+| 1 | The command failed, for example an invalid configuration. |
+| 2 | Wrong usage: an unknown command or flag, or arguments where none are taken. |
+
+The 0.1 commands `urls`, `services`, `add`, `remove`, `key` and `check` were removed in 0.2. Running one prints a note pointing to the panel.

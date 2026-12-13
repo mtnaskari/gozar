@@ -13,29 +13,39 @@ gozar needs Go 1.26.12 or later.
 git clone https://github.com/mtnaskari/gozar.git
 cd gozar
 make build
-./gozar init --config ./dev.yaml --listen 127.0.0.1:8080
-./gozar run --config ./dev.yaml
+./gozar init --config ./dev/gozar.yaml --tls off --listen 127.0.0.1:8080 \
+  --data-dir "$PWD/dev/data" --master-key "$PWD/dev/keys/master.key"
+./gozar run --config ./dev/gozar.yaml
 ```
 
-Then, in another terminal:
+Then open `http://127.0.0.1:8080/`, and sign up with the code from:
 
 ```bash
-./gozar urls --config ./dev.yaml
-curl http://127.0.0.1:8080/<key>/github-api/zen
+./gozar setup-code --config ./dev/gozar.yaml
 ```
+
+The panel's files are embedded in the binary, so rebuild after changing them.
 
 ## Layout
 
 | Path | What it holds |
 |---|---|
 | `cmd/gozar` | The command-line tool. |
-| `internal/config` | Reading, checking and writing `gozar.yaml`, the built-in services and keys. |
-| `internal/proxy` | The HTTP handler: key check, routing, header stripping, redirects and the usage page. |
-| `internal/samples` | Code samples for the usage page. |
-| `internal/server` | Listeners, TLS certificates and reloading. |
+| `internal/config` | Reading, checking and writing `gozar.yaml`. |
+| `internal/vault` | The master key, subkeys, sealing and keyed hashes. |
+| `internal/store` | The encrypted state: people, sessions, proxies, keys and settings, with validation. |
+| `internal/auth` | Password hashing and rules, TOTP, and rate limits. |
+| `internal/stats` | Counters and the failure log. |
+| `internal/catalog` | The built-in services. |
+| `internal/proxy` | The HTTP handler: key check, routing, header stripping and redirects. |
+| `internal/panel` | The panel's JSON API, and its web files in `internal/panel/web`. |
+| `internal/samples` | Code samples shown in the panel. |
+| `internal/server` | Listeners, TLS certificates and start-up. |
 | `install.sh` | The installer. |
 | `scripts/` | End-to-end tests for the installer and the Docker image. |
 | `docs/`, `site/` | This documentation, and the script that builds the site. |
+
+The panel is plain JavaScript modules and CSS with no build step and no third-party code. Its text is in `internal/panel/web/assets/i18n.js`, in English and Persian: add every new string to both. It bundles the [Estedad](https://github.com/aminabedi68/Estedad) font, under the SIL Open Font License (`assets/fonts/OFL.txt`).
 
 ## Tests
 
@@ -43,13 +53,13 @@ curl http://127.0.0.1:8080/<key>/github-api/zen
 make check
 ```
 
-That runs `gofmt`, `go vet`, golangci-lint, govulncheck, and the tests with the race detector. The tests start real upstream and proxy servers on local ports, including TLS with HTTP/2, streams, WebSockets and reloading.
+That runs `gofmt`, `go vet`, golangci-lint, govulncheck, and the tests with the race detector. The tests start real upstream and proxy servers on local ports, including TLS with HTTP/2, streams, WebSockets, the panel's API, and restarts on encrypted data.
 
 Two end-to-end scripts run in CI:
 
 ```bash
-bash scripts/test-docker.sh                     # builds the image and sends traffic through it
-sudo bash scripts/test-install.sh ./gozar       # installer, systemd, keys, upgrade, uninstall; Linux only
+bash scripts/test-docker.sh                     # builds the image, signs up and sends traffic through it
+sudo bash scripts/test-install.sh ./gozar       # installer, systemd, sign-up, traffic, reset-admin, upgrade, uninstall; Linux only
 ```
 
 `make shellcheck` checks the shell scripts.

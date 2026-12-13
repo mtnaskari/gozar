@@ -34,7 +34,7 @@ export const SITE = {
   version,
   url: "https://mtnaskari.github.io/gozar/",
   repo: "https://github.com/mtnaskari/gozar",
-  tagline: "A small reverse proxy you run on your own server, so your code can reach Telegram, GitHub and other APIs by changing one URL.",
+  tagline: "A small reverse proxy you run on your own server, with a web panel, so your code can reach Telegram, GitHub and other APIs by changing one URL.",
 };
 
 /** Sidebar order. Every page in docs/ must appear here. */
@@ -45,6 +45,8 @@ export const NAV = [
     items: [
       ["index", "Overview"],
       ["getting-started", "Get started"],
+      ["panel", "The panel"],
+      ["domains", "Domains and HTTPS"],
       ["usage", "Use it from your code"],
       ["services", "Services"],
     ],
