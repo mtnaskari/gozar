@@ -112,6 +112,17 @@ function rewriteHref(href, from) {
   return posix.relative(posix.dirname(from), inDocs) + anchor;
 }
 
+// shots turns a <picture> with a dark source, which GitHub shows by the
+// system's color scheme, into two images that follow the site's own theme
+// switch.
+function shots(html) {
+  return html.replace(
+    /<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)">\s*<img ([^>]*?)src="([^"]+)"([^>]*)>\s*<\/picture>/g,
+    (_, dark, before, light, after) =>
+      `<span class="shot"><img class="shot-light" ${before}src="${light}"${after}><img class="shot-dark" ${before}src="${dark}"${after}></span>`,
+  );
+}
+
 const ICONS = {
   note: '<path d="M12 16v-4M12 8h.01"/><circle cx="12" cy="12" r="9"/>',
   tip: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
@@ -176,7 +187,7 @@ function renderPage(markdown, slug) {
     },
   });
 
-  const html = marked.parse(markdown);
+  const html = shots(marked.parse(markdown));
   return { html, title, description, headings };
 }
 

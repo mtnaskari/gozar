@@ -36,6 +36,40 @@
 - **رمزنگاری داده‌های ذخیره‌شده.** هر چیزی که گذر ذخیره می‌کند با یک کلید اصلی رمز می‌شود که فقط root می‌تواند آن را بخواند. کلیدها، نشست‌ها و رمزهای عبور فقط به‌صورت هش نگه داشته می‌شوند. نسخه‌ای از داده‌ها بدون کلید اصلی هیچ چیزی را لو نمی‌دهد.
 - **خصوصی به‌صورت پیش‌فرض.** هر درخواست کلید لازم دارد و بدون آن گذر خطای `404` می‌دهد، انگار چیزی آنجا نیست. مسیر، query و بدنه‌ی درخواست‌ها هرگز در لاگ نوشته نمی‌شود و هدرهایی که IP شما را لو می‌دهند پیش از ارسال حذف می‌شوند.
 
+## نمایی از پنل
+
+داشبورد: درخواست‌ها، درصد موفقیت و خطاهای هر پروکسی، ساعت به ساعت.
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-fa-dark.webp">
+  <img alt="داشبورد گذر به فارسی" src="docs/assets/screenshots/dashboard-fa.webp" width="1280" height="900" loading="lazy">
+</picture>
+
+<div dir="rtl">
+
+**یک تونل برای همه‌ی سرویس‌ها، یا برای هر سرویس یک تونل.** در صفحه‌ی تونل‌ها یک مسیر پیش‌فرض بگذارید تا همه‌ی پروکسی‌ها از آن بروند. برای هر پروکسی هم می‌توانید «مسیر جداگانه» بگذارید؛ مثلاً تلگرام از یک تونل برود و گیت‌هاب از تونلی دیگر. پنل روی موبایل هم کار می‌کند، روشن یا تیره.
+
+</div>
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-dashboard-dark.webp">
+  <img alt="داشبورد روی موبایل" src="docs/assets/screenshots/phone-dashboard.webp" width="32%" loading="lazy">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-tunnels-dark.webp">
+  <img alt="صفحه‌ی تونل‌ها روی موبایل" src="docs/assets/screenshots/phone-tunnels.webp" width="32%" loading="lazy">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-route-dark.webp">
+  <img alt="مسیر یک پروکسی روی موبایل" src="docs/assets/screenshots/phone-route.webp" width="32%" loading="lazy">
+</picture>
+</p>
+
+<div dir="rtl">
+
 ## نصب
 
 روی یک سرور لینوکس خارج از ایران (اوبونتو یا دبیان؛ ۵۱۲ مگابایت رم کافی است)، نصب‌کننده را با دسترسی root اجرا کنید. سرور داخل ایران هم کار می‌کند، به شرطی که در پنل یک [تونل](docs/tunnels.md) اضافه کنید:

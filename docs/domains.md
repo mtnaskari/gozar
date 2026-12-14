@@ -25,6 +25,11 @@ gozar never sends `Strict-Transport-Security` at an IP address, so you can alway
 
 Open **Panel address**. Giving the panel a domain lets you open it at `https://panel.example.com/` with a real certificate.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/domains-dark.webp">
+  <img alt="The panel address page, with the panel's domain set" src="assets/screenshots/domains.webp" width="1280" height="860" loading="lazy">
+</picture>
+
 ## A proxy's domain
 
 On a proxy's page, under **Proxy settings → Domain**. A domain is optional: keys work at the panel's address too. A proxy domain is handy when:

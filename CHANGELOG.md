@@ -4,6 +4,17 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+
+- A **default route for all proxies**, on the Tunnels page: send every service through one tunnel at once. Each proxy can still have **its own route**, so Telegram can go through one tunnel and GitLab through another. Proxies without a route of their own follow the default, which is direct until you set it, so nothing changes on upgrade.
+- Screenshots of the panel, in light and dark, in the README and the documentation. The docs site shows the ones that match its theme.
+
+### Fixed
+
+- The documentation site wasn't rebuilt after a release, so its top bar kept showing the previous version. The release workflow now starts the docs build once the release is published.
+- The panel docs explain that at the server's IP address the panel uses a temporary self-signed certificate, since no public certificate authority vouches for a bare IP, and that a domain gets a real one.
+- Lists of proxy names in the Tunnels page use the separator of the panel's language.
+
 ## [0.3.0] - 2026-12-14
 
 gozar 0.3 adds tunnels, for servers that can't reach a service directly: the super admin can send each proxy's requests through VLESS, VMess, Trojan, Shadowsocks, Reality, WireGuard, SOCKS or HTTP servers, in order, with fallback. Nothing changes for proxies without a route.

@@ -50,6 +50,53 @@ your code ──▶ https://tg.example.com/<key>/bot123:ABC/getMe
 - **Works with everything HTTP.** Streaming responses (AI chat streams, server-sent events), WebSockets, large uploads and redirects all pass through.
 - **One binary.** A static Go binary with few dependencies: the Go standard library, `golang.org/x/crypto`, a YAML parser, and Xray-core for tunnels.
 
+## See it
+
+The dashboard: every proxy's requests, success rate and failures, by the hour.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-dark.webp">
+  <img alt="The gozar dashboard: requests, success rate, failures and a chart of requests per hour" src="docs/assets/screenshots/dashboard.webp" width="1280" height="900" loading="lazy">
+</picture>
+
+**One tunnel for every service, or one for each.** Set a default route on the Tunnels page, and every proxy follows it. Give a single proxy a route of its own, so Telegram goes through one tunnel and GitHub through another.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/tunnels-dark.webp">
+  <img alt="The Tunnels page: the default route for all proxies, subscriptions and tunnels with their health" src="docs/assets/screenshots/tunnels.webp" width="1280" height="1000" loading="lazy">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/route-own-dark.webp">
+  <img alt="A proxy with a route of its own: a tunnel first, then a backup tunnel" src="docs/assets/screenshots/route-own.webp" width="1280" height="820" loading="lazy">
+</picture>
+
+**Keys per person or app,** each with its own counter, revoked in one click.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/proxy-keys-dark.webp">
+  <img alt="A proxy's keys, with how many times each was used" src="docs/assets/screenshots/proxy-keys.webp" width="1280" height="860" loading="lazy">
+</picture>
+
+**On a phone, and in Persian.** The panel works on any screen, in English or Persian, light or dark.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-dashboard-dark.webp">
+  <img alt="The dashboard on a phone, in Persian" src="docs/assets/screenshots/phone-dashboard.webp" width="32%" loading="lazy">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-tunnels-dark.webp">
+  <img alt="The Tunnels page on a phone, in Persian" src="docs/assets/screenshots/phone-tunnels.webp" width="32%" loading="lazy">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-route-dark.webp">
+  <img alt="A proxy's route on a phone, in Persian" src="docs/assets/screenshots/phone-route.webp" width="32%" loading="lazy">
+</picture>
+</p>
+
+More in the [panel tour](docs/panel.md) and [tunnels](docs/tunnels.md).
+
 ## Install
 
 On a fresh Linux server outside the filtered network (Ubuntu, Debian or similar; 512 MB of RAM is plenty), run the installer as root. A server inside it works too, once you add a [tunnel](docs/tunnels.md):

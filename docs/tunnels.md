@@ -11,7 +11,18 @@ Usually gozar runs on a server abroad and reaches services directly. Sometimes i
 your code ──▶ gozar (your server) ──▶ tunnel server outside ──▶ api.telegram.org
 ```
 
-Tunnels are optional. A proxy without one goes out directly, as before.
+Tunnels are optional. Without any, proxies go out directly, as before.
+
+You choose how much to route:
+
+- **One tunnel for every service.** Set the [default route](#one-route-for-every-proxy) once, and every proxy follows it.
+- **A tunnel for each service.** Give a proxy [a route of its own](#a-route-of-its-own-for-one-proxy): Telegram through one tunnel, GitLab through another, OpenAI through a third.
+- **Both.** Most proxies follow the default, and the few that need something else have their own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/tunnels-dark.webp">
+  <img alt="The Tunnels page: the default route, subscriptions, and tunnels with their health" src="assets/screenshots/tunnels.webp" width="1280" height="1000" loading="lazy">
+</picture>
 
 Only the super admin sees the **Tunnels** page and the route of each proxy.
 
@@ -43,6 +54,11 @@ gozar tells you which lines it couldn't use and why, such as a missing port or a
 
 **A link holds a password.** gozar stores links encrypted and never shows them again, not even to the super admin. The panel shows only the protocol, the server and port, and the transport.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/tunnels-list-dark.webp">
+  <img alt="Subscriptions and tunnels: each tunnel's status, latency, where it came from and which proxies use it" src="assets/screenshots/tunnels-list.webp" width="1280" height="900" loading="lazy">
+</picture>
+
 ## Subscriptions
 
 Many providers give a **subscription link** that lists their servers and changes over time.
@@ -60,15 +76,41 @@ gozar downloads a subscription directly first. If that fails, for example becaus
 
 The subscription link is a secret too. The panel shows only its host.
 
-## Choose a route for a proxy
+## Routes
 
-Open a proxy. Under **How requests leave this server**, list the ways out in the order to try them:
+A **route** is the list of ways out that gozar tries, in order. Each step is one of:
 
 - **This server's own internet (direct)**
 - **A tunnel**
 - **The best working tunnel from a subscription:** gozar picks the fastest tunnel in that subscription that works right now.
 
-Then choose **Save**. A route has at most 8 steps. Without any steps, the proxy goes out directly.
+A route has at most 8 steps.
+
+### One route for every proxy
+
+On the **Tunnels** page, **Default route for all proxies** is the route of every proxy that has none of its own. Add steps, order them, and choose **Save**. Below it, the panel lists the proxies that follow it.
+
+To send everything through one tunnel, make that tunnel the only step, or the first step with a backup after it.
+
+Until you set one, the default route is direct, so nothing changes for a server that needs no tunnel.
+
+### A route of its own for one proxy
+
+Open a proxy. Under **How requests leave this server**, choose:
+
+- **Same as all proxies**: the proxy follows the default route, and changes with it. New proxies start here.
+- **Its own route**: a route for this proxy only. List its steps, and choose **Save**.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/route-own-dark.webp">
+  <img alt="A proxy with its own route: a tunnel, then a backup tunnel" src="assets/screenshots/route-own.webp" width="1280" height="820" loading="lazy">
+</picture>
+
+For example, with the default route set to a subscription, give **telegram** its own route through your own server, and **gitlab** its own route through another tunnel. Every other proxy keeps following the default.
+
+A proxy with its own route set to **direct** alone goes out directly, whatever the default is. Choosing **Same as all proxies** again drops its own route.
+
+If a tunnel or subscription is deleted, gozar takes it out of every route. A proxy whose own route is left empty follows the default again.
 
 ### Fallback
 
@@ -95,7 +137,7 @@ A tunnel that's turned off isn't checked or used, and stays in the list until yo
 
 ## Delete
 
-Deleting a tunnel removes it from every proxy's route. A proxy left with no steps goes out directly. A subscription's tunnels can only be turned off; deleting the subscription deletes all of them.
+Deleting a tunnel removes it from every route. A proxy whose own route is left with no steps follows the default route; a default route left with none is direct. A subscription's tunnels can only be turned off; deleting the subscription deletes all of them.
 
 ## Privacy and trust
 

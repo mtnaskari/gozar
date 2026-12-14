@@ -306,3 +306,17 @@ td code { white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } html { scroll-behavior: auto; } }
 @media print { .topbar, .sidebar, .toc, .pager, .edit, .copy { display: none !important; } .shell { display: block; } }
+
+/* Panel screenshots, in the site's theme */
+.shot { display: block; margin: 1.25rem 0; }
+.shot img { width: 100%; height: auto; border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,.08); }
+.shot-dark { display: none; }
+:root[data-theme="dark"] .shot-light { display: none; }
+:root[data-theme="dark"] .shot-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .shot-light { display: none; }
+  :root:not([data-theme="light"]) .shot-dark { display: block; }
+}
+.shots-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.shots-row .shot { margin: 0; }
+@media (max-width: 640px) { .shots-row { grid-template-columns: 1fr; } }
