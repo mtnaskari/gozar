@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     paths: ["docs/**", "site/**", ".github/workflows/docs.yml"]
-  # The top bar shows the latest release tag, so rebuild whenever a release is published.
-  release:
-    types: [published]
+  # The top bar shows the latest release tag. The release workflow starts
+  # this one after publishing: a release made with github.token can't
+  # trigger a `release` event here.
   workflow_dispatch:
 
 permissions:
