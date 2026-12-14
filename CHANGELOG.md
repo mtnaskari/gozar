@@ -4,6 +4,10 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+gozar 0.4 lets every proxy share one route: send all services through one tunnel at once, and still give a single service a tunnel of its own.
+
 ### Added
 
 - A **default route for all proxies**, on the Tunnels page: send every service through one tunnel at once. Each proxy can still have **its own route**, so Telegram can go through one tunnel and GitLab through another. Proxies without a route of their own follow the default, which is direct until you set it, so nothing changes on upgrade.
@@ -122,7 +126,8 @@ The first release.
 
 - Requires Go 1.26.12, which fixes `net/http` and `net/http/httputil` vulnerabilities that a proxy reaches.
 
-[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/mtnaskari/gozar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mtnaskari/gozar/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mtnaskari/gozar/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mtnaskari/gozar/compare/v0.1.0...v0.2.0
