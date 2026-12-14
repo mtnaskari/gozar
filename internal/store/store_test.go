@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -182,4 +183,18 @@ func TestLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	f2.Close()
+}
+
+func TestRouteOf(t *testing.T) {
+	st := &State{Route: []string{"t:a"}, Proxies: []Proxy{{Name: "tg"}, {Name: "gh", Route: []string{"t:b", "direct"}}}}
+	if got := st.RouteOf(&st.Proxies[0]); !slices.Equal(got, []string{"t:a"}) {
+		t.Errorf("follower: %v", got)
+	}
+	if got := st.RouteOf(&st.Proxies[1]); !slices.Equal(got, []string{"t:b", "direct"}) {
+		t.Errorf("own route: %v", got)
+	}
+	st.Unroute() // tunnels a and b don't exist
+	if st.Route != nil || st.Proxies[1].Route[0] != "direct" || len(st.Proxies[1].Route) != 1 {
+		t.Errorf("after unroute: %v %v", st.Route, st.Proxies[1].Route)
+	}
 }

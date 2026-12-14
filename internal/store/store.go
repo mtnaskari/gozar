@@ -170,6 +170,8 @@ func (s *Store) build(st *State) *Snapshot {
 			continue // checked when saved
 		}
 		lp := &LiveProxy{Proxy: p, URL: u, Redirect: map[string]bool{}}
+		// The live proxy carries the route it actually takes.
+		lp.Route = st.RouteOf(&p)
 		for _, h := range p.RedirectHosts {
 			lp.Redirect[h] = true
 		}

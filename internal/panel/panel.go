@@ -144,6 +144,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/tunnels", s.super(s.addTunnels))
 	m.HandleFunc("POST /api/tunnels/check", s.super(s.checkTunnels))
 	m.HandleFunc("PATCH /api/tunnels/{id}", s.super(s.updateTunnel))
+	m.HandleFunc("PUT /api/route", s.super(s.setDefaultRoute))
 	m.HandleFunc("DELETE /api/tunnels/{id}", s.super(s.deleteTunnel))
 	m.HandleFunc("POST /api/subscriptions", s.super(s.addSub))
 	m.HandleFunc("PATCH /api/subscriptions/{id}", s.super(s.updateSub))

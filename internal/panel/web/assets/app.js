@@ -812,9 +812,11 @@ function routeLabel(el, tun) {
     h("span", { class: "badge" }, tn.protocol), " ", healthText(tn.health));
 }
 
-function routeBlock(p, tun) {
-  const box = h("div", { class: "setting" });
-  let steps = (p.route || ["direct"]).slice();
+// routeSteps is an editable, ordered list of route steps, with a picker to
+// add one and a save button. save(steps) stores them.
+function routeSteps(initial, tun, save) {
+  const box = h("div", {});
+  let steps = (initial && initial.length ? initial : ["direct"]).slice();
   const msg = formMessage();
   const draw = () => {
     const list = h("ol", { class: "route" }, steps.map((el, i) => h("li", {},
@@ -839,33 +841,95 @@ function routeBlock(p, tun) {
     if (subs.length) options.push(h("optgroup", { label: t("subscriptions") }, subs.map((x) => h("option", { value: "s:" + x.id }, t("routeSub", { name: x.name })))));
     const tns = tun.tunnels.filter((x) => !x.disabled && !steps.includes("t:" + x.id));
     if (tns.length) options.push(h("optgroup", { label: t("tunnelsTitle") }, tns.map((x) => h("option", { value: "t:" + x.id }, `${x.name} (${x.protocol})`))));
-    const pick = h("select", {}, options);
+    const pick = h("select", { "aria-label": t("routeAddStep") }, options);
     const adder = options.length ? h("div", { class: "with-button" }, pick,
       h("button", { type: "button", onclick: () => {
         if (pick.value) steps.push(pick.value);
         draw();
       } }, icon("plus"), t("routeAddStep"))) : null;
-    const save = h("button", { type: "button", class: "primary", onclick: async () => {
+    const saveBtn = h("button", { type: "button", class: "primary", onclick: async () => {
       msg.clear();
       try {
-        await api("PATCH", "/proxies/" + encodeURIComponent(p.id), { route: steps });
-        p.route = steps.slice();
+        await save(steps.slice());
         msg.ok(t("saved"));
       } catch (e) {
         msg.error(e);
       }
     } }, t("save"));
-    const noTunnels = !tun.tunnels.length;
-    box.replaceChildren(
-      h("h3", {}, icon("tunnel"), t("routeTitle")),
-      h("p", { class: "help" }, t("routeHelp")),
-      list,
-      noTunnels ? h("p", { class: "note" }, t("routeNoTunnels"), " ", h("a", { href: "#/tunnels" }, t("goTunnels"))) : adder,
-      msg,
-      noTunnels ? null : h("div", { class: "actions" }, save));
+    box.replaceChildren(list, adder, msg, h("div", { class: "actions" }, saveBtn));
   };
   draw();
   return box;
+}
+
+// routeSummary shows a route read-only, as a short ordered list.
+function routeSummary(route, tun) {
+  const steps = route && route.length ? route : ["direct"];
+  return h("ol", { class: "route route-read" }, steps.map((el, i) => h("li", {}, h("span", { class: "route-n" }, num(i + 1)), routeLabel(el, tun))));
+}
+
+// routeBlock is a proxy's route: the default route that all proxies share,
+// or one of its own.
+function routeBlock(p, tun) {
+  const box = h("div", { class: "setting" });
+  const head = [h("h3", {}, icon("tunnel"), t("routeTitle")), h("p", { class: "help" }, t("routeHelp"))];
+  if (!tun.tunnels.length && !tun.subscriptions.length) {
+    box.append(...head, h("p", { class: "note" }, t("routeNoTunnels"), " ", h("a", { href: "#/tunnels" }, t("goTunnels"))));
+    return box;
+  }
+  let own = !!(p.route && p.route.length);
+  const name = "route-mode-" + p.id;
+  const msg = formMessage();
+  const body = h("div", {});
+  const saveRoute = async (route) => {
+    await api("PATCH", "/proxies/" + encodeURIComponent(p.id), { route });
+    p.route = route;
+  };
+  const draw = () => {
+    if (own) {
+      body.replaceChildren(routeSteps(p.route && p.route.length ? p.route : tun.route, tun, saveRoute));
+    } else {
+      body.replaceChildren(
+        routeSummary(tun.route, tun),
+        h("p", { class: "help" }, t("routeDefaultHere"), " ", h("a", { href: "#/tunnels" }, t("routeDefaultEdit"))));
+    }
+  };
+  const choice = (value, label, help) => h("label", { class: "choice" },
+    h("input", { type: "radio", name, checked: own === value, onchange: async () => {
+      own = value;
+      msg.clear();
+      if (!value && p.route && p.route.length) {
+        try {
+          await saveRoute([]);
+          msg.ok(t("saved"));
+        } catch (e) {
+          msg.error(e);
+        }
+      }
+      draw();
+    } }),
+    h("span", {}, h("span", { class: "strong" }, label), h("span", { class: "help" }, help)));
+  box.append(...head,
+    h("div", { class: "choices", role: "radiogroup", "aria-label": t("routeTitle") },
+      choice(false, t("routeUseDefault"), t("routeUseDefaultHelp")),
+      choice(true, t("routeOwn"), t("routeOwnHelp"))),
+    msg, body);
+  draw();
+  return box;
+}
+
+// defaultRouteCard edits the route of every proxy without one of its own.
+function defaultRouteCard(tun) {
+  const followers = tun.default_followers || [];
+  return h("section", { class: "card" },
+    h("h2", {}, icon("tunnel"), t("defaultRoute")),
+    h("p", { class: "help" }, t("defaultRouteHelp")),
+    routeSteps(tun.route, tun, async (route) => {
+      const r = route.length === 1 && route[0] === "direct" ? [] : route;
+      await api("PUT", "/route", { route: r });
+      tun.route = r;
+    }),
+    followers.length ? h("p", { class: "help" }, t("defaultRouteUsedBy"), " ", followers.join(t("listSep"))) : null);
 }
 
 async function tunnelsView() {
@@ -882,6 +946,8 @@ async function tunnelsView() {
     return page;
   }
 
+  page.append(defaultRouteCard(d));
+
   if (d.subscriptions.length) {
     page.append(h("section", { class: "card" }, h("h2", {}, t("subscriptions")),
       h("div", { class: "table-wrap" }, h("table", {},
@@ -891,7 +957,7 @@ async function tunnelsView() {
           h("td", { class: "num" }, num(sb.count)),
           h("td", {}, h("div", {}, ago(sb.updated)), h("div", { class: "help" }, t("subEvery"), " ", t("hoursN", { n: num(sb.every_hours) })),
             sb.error ? h("div", { class: "bad-text" }, icon("warn", "icon small"), serverText(sb.error)) : null),
-          h("td", {}, sb.used_by.length ? sb.used_by.join("، ") : h("span", { class: "help" }, t("nobody"))),
+          h("td", {}, sb.used_by.length ? sb.used_by.join(t("listSep")) : h("span", { class: "help" }, t("nobody"))),
           h("td", { class: "end" }, h("span", { class: "row-actions" },
             h("button", { type: "button", class: "small", onclick: async (ev) => {
               ev.target.disabled = true;
@@ -944,7 +1010,7 @@ async function tunnelsView() {
           h("td", {}, tn.disabled ? h("span", { class: "help" }, t("tunnelOff")) : healthText(tn.health),
             !tn.disabled && tn.health.state === "down" && tn.health.error ? h("div", { class: "help" }, serverText(tn.health.error)) : null),
           h("td", {}, tn.sub_id ? subName(tn.sub_id) : h("span", { class: "help" }, t("byHand"))),
-          h("td", {}, tn.used_by.length ? tn.used_by.join("، ") : h("span", { class: "help" }, t("nobody"))),
+          h("td", {}, tn.used_by.length ? tn.used_by.join(t("listSep")) : h("span", { class: "help" }, t("nobody"))),
           h("td", { class: "end" }, h("span", { class: "row-actions" },
             tn.disabled ? null : h("button", { type: "button", class: "small", onclick: async (ev) => {
               ev.target.disabled = true;

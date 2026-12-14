@@ -192,22 +192,31 @@ func (s *State) Validate() error {
 			return invalid("bad_request", "tunnel %q belongs to a subscription that does not exist", t.Name)
 		}
 	}
-	for _, p := range s.Proxies {
-		if len(p.Route) > MaxRoute {
+	checkRoute := func(what string, route []string) error {
+		if len(route) > MaxRoute {
 			return invalid("route_invalid", "a route has at most %d steps", MaxRoute)
 		}
 		seen := map[string]bool{}
-		for _, el := range p.Route {
+		for _, el := range route {
 			ok := el == "direct" ||
 				(strings.HasPrefix(el, "t:") && tunnels[el[2:]]) ||
 				(strings.HasPrefix(el, "s:") && subs[el[2:]])
 			if !ok {
-				return invalid("route_invalid", "proxy %q is routed through a tunnel that does not exist", p.Name)
+				return invalid("route_invalid", "%s is routed through a tunnel that does not exist", what)
 			}
 			if seen[el] {
-				return invalid("route_invalid", "proxy %q has the same step twice in its route", p.Name)
+				return invalid("route_invalid", "%s has the same step twice in its route", what)
 			}
 			seen[el] = true
+		}
+		return nil
+	}
+	if err := checkRoute("the default route", s.Route); err != nil {
+		return err
+	}
+	for _, p := range s.Proxies {
+		if err := checkRoute(fmt.Sprintf("proxy %q", p.Name), p.Route); err != nil {
+			return err
 		}
 	}
 	hashes := map[string]bool{}

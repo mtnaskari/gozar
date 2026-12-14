@@ -61,11 +61,13 @@ func (s *Server) health() map[string]tunnel.Health {
 	return s.o.Tunnels.Health()
 }
 
-// usedBy lists the proxies whose route has el.
+// usedBy lists the proxies whose route has el, their own or the default
+// they follow.
 func usedBy(st *store.State, el string) []string {
 	out := []string{}
-	for _, p := range st.Proxies {
-		if slices.Contains(p.Route, el) {
+	for i := range st.Proxies {
+		p := &st.Proxies[i]
+		if slices.Contains(st.RouteOf(p), el) {
 			out = append(out, p.Name)
 		}
 	}
@@ -104,7 +106,17 @@ func (s *Server) listTunnels(w http.ResponseWriter, _ *http.Request, _ *store.Us
 			Tried: sb.Tried, Error: sb.Error, Count: counts[sb.ID], UsedBy: usedBy(st, tunnel.SubPrefix+sb.ID),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tunnels": tv, "subscriptions": sv})
+	route := st.Route
+	if route == nil {
+		route = []string{}
+	}
+	followers := []string{}
+	for _, p := range st.Proxies {
+		if len(p.Route) == 0 {
+			followers = append(followers, p.Name)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tunnels": tv, "subscriptions": sv, "route": route, "default_followers": followers})
 }
 
 type lineError struct {
@@ -205,6 +217,30 @@ func (s *Server) addTunnels(w http.ResponseWriter, r *http.Request, u *store.Use
 		bad = []lineError{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"added": ids, "errors": bad})
+}
+
+// setDefaultRoute sets the route of every proxy without one of its own.
+func (s *Server) setDefaultRoute(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Route []string `json:"route"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		s.fail(w, err)
+		return
+	}
+	err := s.o.Store.Update(func(st *store.State) error {
+		st.Route = nil
+		if len(in.Route) > 0 {
+			st.Route = slices.Clone(in.Route)
+		}
+		st.Log(u.Username, "changed the default route", "")
+		return nil
+	})
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (s *Server) updateTunnel(w http.ResponseWriter, r *http.Request, u *store.User) {

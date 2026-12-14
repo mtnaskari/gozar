@@ -102,7 +102,8 @@ type Proxy struct {
 	// RedirectHosts are hosts whose redirects come back through this proxy.
 	RedirectHosts []string `json:"redirect_hosts,omitempty"`
 	// Route is how requests leave this server, tried in order: "direct",
-	// "t:<tunnel ID>" or "s:<subscription ID>". Empty means direct.
+	// "t:<tunnel ID>" or "s:<subscription ID>". Empty means the default
+	// route, State.Route.
 	Route    []string  `json:"route,omitempty"`
 	Disabled bool      `json:"disabled,omitempty"`
 	Created  time.Time `json:"created"`
@@ -184,8 +185,11 @@ type State struct {
 	Keys     []Key          `json:"keys"`
 	Tunnels  []Tunnel       `json:"tunnels,omitempty"`
 	Subs     []Subscription `json:"subscriptions,omitempty"`
-	Settings Settings       `json:"settings"`
-	Audit    []AuditEntry   `json:"audit"`
+	// Route is the default route, for proxies without one of their own.
+	// Empty means direct.
+	Route    []string     `json:"route,omitempty"`
+	Settings Settings     `json:"settings"`
+	Audit    []AuditEntry `json:"audit"`
 }
 
 // HasSuper reports whether a super admin with a password exists.
@@ -248,11 +252,11 @@ func (s *State) Sub(id string) *Subscription {
 	return nil
 }
 
-// Unroute removes route elements that point at nothing.
+// Unroute removes route elements that point at nothing. A proxy left with
+// no steps follows the default route; a default left with none is direct.
 func (s *State) Unroute() {
-	for i := range s.Proxies {
-		p := &s.Proxies[i]
-		p.Route = slices.DeleteFunc(p.Route, func(el string) bool {
+	clean := func(route []string) []string {
+		route = slices.DeleteFunc(route, func(el string) bool {
 			switch {
 			case strings.HasPrefix(el, "t:"):
 				return s.Tunnel(el[2:]) == nil
@@ -261,10 +265,24 @@ func (s *State) Unroute() {
 			}
 			return false
 		})
-		if len(p.Route) == 0 {
-			p.Route = nil
+		if len(route) == 0 {
+			return nil
 		}
+		return route
 	}
+	s.Route = clean(s.Route)
+	for i := range s.Proxies {
+		s.Proxies[i].Route = clean(s.Proxies[i].Route)
+	}
+}
+
+// RouteOf returns the route a proxy's requests take: its own, or else the
+// default.
+func (s *State) RouteOf(p *Proxy) []string {
+	if len(p.Route) > 0 {
+		return p.Route
+	}
+	return s.Route
 }
 
 // Key returns the key with an ID, or nil.

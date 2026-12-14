@@ -647,6 +647,34 @@ func TestTunnels(t *testing.T) {
 	if !strings.Contains(c.call("GET", "/api/tunnels", nil).raw, `"used_by":["telegram"]`) {
 		t.Fatal("tunnel doesn't list its proxy")
 	}
+	// The default route: every proxy without its own follows it.
+	gl := c.call("POST", "/api/proxies", map[string]string{"service": "github"}).body["id"].(string)
+	if r := c.call("PUT", "/api/route", map[string]any{"route": []string{"t:" + tid}}); r.status != 200 {
+		t.Fatalf("default route: %s", r.raw)
+	}
+	if r := c.call("PUT", "/api/route", map[string]any{"route": []string{"t:nope"}}); r.code() != "route_invalid" {
+		t.Fatalf("bad default route: %s", r.raw)
+	}
+	r = c.call("GET", "/api/tunnels", nil)
+	if !strings.Contains(r.raw, `"route":["t:`+tid+`"]`) || !strings.Contains(r.raw, `"default_followers":["github"]`) ||
+		!strings.Contains(r.raw, `"used_by":["telegram","github"]`) {
+		t.Fatalf("default route in the list: %s", r.raw)
+	}
+	if r := c.call("GET", "/api/proxies/"+gl, nil); strings.Contains(r.raw, `"route"`) {
+		t.Fatalf("a follower shows a route of its own: %s", r.raw)
+	}
+	// ["direct"] on a proxy means direct, whatever the default is.
+	if r := c.call("PATCH", "/api/proxies/"+gl, map[string]any{"route": []string{"direct"}}); r.status != 200 {
+		t.Fatalf("direct: %s", r.raw)
+	}
+	if r := c.call("GET", "/api/proxies/"+gl, nil); !strings.Contains(r.raw, `"route":["direct"]`) {
+		t.Fatalf("own direct route: %s", r.raw)
+	}
+	// An empty route goes back to following the default.
+	c.call("PATCH", "/api/proxies/"+gl, map[string]any{"route": []string{}})
+	if r := c.call("GET", "/api/tunnels", nil); !strings.Contains(r.raw, `"default_followers":["github"]`) {
+		t.Fatalf("back to the default: %s", r.raw)
+	}
 	// Deleting the tunnel takes it out of the route.
 	if r := c.call("DELETE", "/api/tunnels/"+tid, nil); r.status != 200 {
 		t.Fatalf("delete: %s", r.raw)
@@ -742,8 +770,8 @@ func TestSubscriptions(t *testing.T) {
 	if r := c.call("DELETE", "/api/subscriptions/"+sid, nil); r.status != 200 {
 		t.Fatalf("delete sub: %s", r.raw)
 	}
-	if r := c.call("GET", "/api/proxies/"+proxyID, nil); !strings.Contains(r.raw, `"route":["direct"]`) {
-		t.Fatalf("route after delete: %s", r.raw)
+	if r := c.call("GET", "/api/proxies/"+proxyID, nil); strings.Contains(r.raw, `"route"`) {
+		t.Fatalf("route after delete (the proxy should follow the default): %s", r.raw)
 	}
 	if n := len(c.call("GET", "/api/tunnels", nil).body["tunnels"].([]any)); n != 0 {
 		t.Fatalf("%d tunnels left", n)

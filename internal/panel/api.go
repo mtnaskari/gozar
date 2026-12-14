@@ -69,7 +69,8 @@ type proxyView struct {
 	Disabled      bool       `json:"disabled"`
 	Created       time.Time  `json:"created"`
 	Perm          store.Perm `json:"perm"`
-	// Route is shown to super admins only: it names tunnels.
+	// Route is shown to super admins only: it names tunnels. Empty means
+	// the proxy follows the default route.
 	Route      []string `json:"route,omitempty"`
 	ActiveKeys int      `json:"active_keys"`
 	Stats      summary  `json:"stats"`
@@ -96,9 +97,6 @@ func (s *Server) proxyView(st *store.State, p *store.Proxy, u *store.User, now t
 func routeFor(u *store.User, p *store.Proxy) []string {
 	if u.Role != store.RoleSuper {
 		return nil
-	}
-	if len(p.Route) == 0 {
-		return []string{"direct"}
 	}
 	return p.Route
 }
@@ -348,9 +346,11 @@ func applyProxyInput(p *store.Proxy, in *proxyInput) error {
 		p.RedirectHosts = hosts
 	}
 	if in.Route != nil {
-		// Checked against the tunnels that exist by State.Validate.
+		// Checked against the tunnels that exist by State.Validate. An empty
+		// route means the default; ["direct"] means direct, whatever the
+		// default is.
 		p.Route = nil
-		if len(in.Route) != 1 || in.Route[0] != "direct" {
+		if len(in.Route) > 0 {
 			p.Route = slices.Clone(in.Route)
 		}
 	}
