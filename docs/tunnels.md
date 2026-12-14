@@ -21,7 +21,7 @@ You choose how much to route:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/tunnels-dark.webp">
-  <img alt="The Tunnels page: the default route, subscriptions, and tunnels with their health" src="assets/screenshots/tunnels.webp" width="1280" height="1000" loading="lazy">
+  <img alt="The Tunnels page: the default route, subscriptions, and tunnels with their health" src="assets/screenshots/tunnels.webp" width="100%">
 </picture>
 
 Only the super admin sees the **Tunnels** page and the route of each proxy.
@@ -56,7 +56,7 @@ gozar tells you which lines it couldn't use and why, such as a missing port or a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/tunnels-list-dark.webp">
-  <img alt="Subscriptions and tunnels: each tunnel's status, latency, where it came from and which proxies use it" src="assets/screenshots/tunnels-list.webp" width="1280" height="900" loading="lazy">
+  <img alt="Subscriptions and tunnels: each tunnel's status, latency, where it came from and which proxies use it" src="assets/screenshots/tunnels-list.webp" width="100%">
 </picture>
 
 ## Subscriptions
@@ -103,7 +103,7 @@ Open a proxy. Under **How requests leave this server**, choose:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/route-own-dark.webp">
-  <img alt="A proxy with its own route: a tunnel, then a backup tunnel" src="assets/screenshots/route-own.webp" width="1280" height="820" loading="lazy">
+  <img alt="A proxy with its own route: a tunnel, then a backup tunnel" src="assets/screenshots/route-own.webp" width="100%">
 </picture>
 
 For example, with the default route set to a subscription, give **telegram** its own route through your own server, and **gitlab** its own route through another tunnel. Every other proxy keeps following the default.

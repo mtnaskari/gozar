@@ -44,7 +44,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-fa-dark.webp">
-  <img alt="داشبورد گذر به فارسی" src="docs/assets/screenshots/dashboard-fa.webp" width="1280" height="900" loading="lazy">
+  <img alt="داشبورد گذر به فارسی" src="docs/assets/screenshots/dashboard-fa.webp" width="100%">
 </picture>
 
 <div dir="rtl">
@@ -53,18 +53,18 @@
 
 </div>
 
-<p>
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-dashboard-dark.webp">
-  <img alt="داشبورد روی موبایل" src="docs/assets/screenshots/phone-dashboard.webp" width="32%" loading="lazy">
+  <img alt="داشبورد روی موبایل" src="docs/assets/screenshots/phone-dashboard.webp" width="30%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-tunnels-dark.webp">
-  <img alt="صفحه‌ی تونل‌ها روی موبایل" src="docs/assets/screenshots/phone-tunnels.webp" width="32%" loading="lazy">
+  <img alt="صفحه‌ی تونل‌ها روی موبایل" src="docs/assets/screenshots/phone-tunnels.webp" width="30%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-route-dark.webp">
-  <img alt="مسیر یک پروکسی روی موبایل" src="docs/assets/screenshots/phone-route.webp" width="32%" loading="lazy">
+  <img alt="مسیر یک پروکسی روی موبایل" src="docs/assets/screenshots/phone-route.webp" width="30%">
 </picture>
 </p>
 

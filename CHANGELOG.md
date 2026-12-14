@@ -4,6 +4,10 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Fixed
+
+- The screenshots in the README and the documentation were stretched on GitHub. They now keep their shape, share one size, and the README shows them as a gallery.
+
 ## [0.4.0] - 2026-12-14
 
 gozar 0.4 lets every proxy share one route: send all services through one tunnel at once, and still give a single service a tunnel of its own.

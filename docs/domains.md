@@ -27,7 +27,7 @@ Open **Panel address**. Giving the panel a domain lets you open it at `https://p
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/domains-dark.webp">
-  <img alt="The panel address page, with the panel's domain set" src="assets/screenshots/domains.webp" width="1280" height="860" loading="lazy">
+  <img alt="The panel address page, with the panel's domain set" src="assets/screenshots/domains.webp" width="100%">
 </picture>
 
 ## A proxy's domain

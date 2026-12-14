@@ -9,7 +9,7 @@ gozar is managed from a web panel. Right after installing, it's at the server's 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dashboard-fa-dark.webp">
-  <img alt="The dashboard in Persian" src="assets/screenshots/dashboard-fa.webp" width="1280" height="900" loading="lazy">
+  <img alt="The dashboard in Persian" src="assets/screenshots/dashboard-fa.webp" width="100%">
 </picture>
 
 ## Sign-up and sign-in
@@ -50,14 +50,14 @@ A proxy is one upstream API, like the Telegram Bot API, with its own keys and co
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/new-proxy-dark.webp">
-  <img alt="Adding a proxy: pick a service from the catalog" src="assets/screenshots/new-proxy.webp" width="1280" height="860" loading="lazy">
+  <img alt="Adding a proxy: pick a service from the catalog" src="assets/screenshots/new-proxy.webp" width="100%">
 </picture>
 
 A proxy's page shows:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/proxy-dark.webp">
-  <img alt="A proxy's page: counters, a chart, its base URLs and its keys" src="assets/screenshots/proxy.webp" width="1280" height="1000" loading="lazy">
+  <img alt="A proxy's page: counters, a chart, its base URLs and its keys" src="assets/screenshots/proxy.webp" width="100%">
 </picture>
 
 - **Its counters**: requests in the last 24 hours, the share that succeeded, failures, requests the service refused (4xx), and the average time, with a chart of requests per hour.
@@ -78,7 +78,7 @@ Each proxy can have as many keys as you like: one per person, bot or app. A key 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/proxy-keys-dark.webp">
-  <img alt="A proxy's keys, with how many times each was used" src="assets/screenshots/proxy-keys.webp" width="1280" height="860" loading="lazy">
+  <img alt="A proxy's keys, with how many times each was used" src="assets/screenshots/proxy-keys.webp" width="100%">
 </picture>
 
 See [Access keys](keys.md).
@@ -89,7 +89,7 @@ The **Dashboard** adds up every proxy you can see: requests in the last 24 hours
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/dashboard-dark.webp">
-  <img alt="The dashboard" src="assets/screenshots/dashboard.webp" width="1280" height="900" loading="lazy">
+  <img alt="The dashboard" src="assets/screenshots/dashboard.webp" width="100%">
 </picture>
 
 gozar counts three kinds of answers:
@@ -104,7 +104,7 @@ gozar counts three kinds of answers:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/activity-dark.webp">
-  <img alt="The failure log, with a reason for each failure" src="assets/screenshots/activity.webp" width="1280" height="860" loading="lazy">
+  <img alt="The failure log, with a reason for each failure" src="assets/screenshots/activity.webp" width="100%">
 </picture>
 
 Counters are kept for 7 days per hour, and are saved, encrypted, every minute.
@@ -121,7 +121,7 @@ The super admin can invite others under **People**. For each proxy, choose what 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/people-dark.webp">
-  <img alt="People, their access per proxy, and open invites" src="assets/screenshots/people.webp" width="1280" height="860" loading="lazy">
+  <img alt="People, their access per proxy, and open invites" src="assets/screenshots/people.webp" width="100%">
 </picture>
 
 Only the super admin can add, change or delete proxies, set domains, and manage people. A person without access to a proxy gets *not found* for it, as if it didn't exist.

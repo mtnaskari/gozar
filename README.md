@@ -52,46 +52,94 @@ your code ──▶ https://tg.example.com/<key>/bot123:ABC/getMe
 
 ## See it
 
-The dashboard: every proxy's requests, success rate and failures, by the hour.
-
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-dark.webp">
-  <img alt="The gozar dashboard: requests, success rate, failures and a chart of requests per hour" src="docs/assets/screenshots/dashboard.webp" width="1280" height="900" loading="lazy">
+  <img alt="The gozar dashboard: requests, success rate, failures and requests per hour" src="docs/assets/screenshots/dashboard.webp" width="100%">
 </picture>
 
-**One tunnel for every service, or one for each.** Set a default route on the Tunnels page, and every proxy follows it. Give a single proxy a route of its own, so Telegram goes through one tunnel and GitHub through another.
+<table>
+<tr>
+<td width="50%" valign="top">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/tunnels-dark.webp">
-  <img alt="The Tunnels page: the default route for all proxies, subscriptions and tunnels with their health" src="docs/assets/screenshots/tunnels.webp" width="1280" height="1000" loading="lazy">
+  <img alt="The default route for all proxies" src="docs/assets/screenshots/tunnels.webp" width="100%">
 </picture>
+
+**One tunnel for everything.** Set a default route once, and every proxy follows it.
+
+</td>
+<td width="50%" valign="top">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/route-own-dark.webp">
-  <img alt="A proxy with a route of its own: a tunnel first, then a backup tunnel" src="docs/assets/screenshots/route-own.webp" width="1280" height="820" loading="lazy">
+  <img alt="A proxy with a route of its own" src="docs/assets/screenshots/route-own.webp" width="100%">
+</picture>
+
+**Or a tunnel per service.** Telegram through one tunnel, GitLab through another.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/proxy-keys-dark.webp">
+  <img alt="A proxy's keys and how often each was used" src="docs/assets/screenshots/proxy-keys.webp" width="100%">
 </picture>
 
 **Keys per person or app,** each with its own counter, revoked in one click.
 
+</td>
+<td width="50%" valign="top">
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/proxy-keys-dark.webp">
-  <img alt="A proxy's keys, with how many times each was used" src="docs/assets/screenshots/proxy-keys.webp" width="1280" height="860" loading="lazy">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/activity-dark.webp">
+  <img alt="The failure log" src="docs/assets/screenshots/activity.webp" width="100%">
 </picture>
 
-**On a phone, and in Persian.** The panel works on any screen, in English or Persian, light or dark.
+**Failures, with the reason,** such as a timeout or a reset connection.
 
-<p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/people-dark.webp">
+  <img alt="People and their access per proxy" src="docs/assets/screenshots/people.webp" width="100%">
+</picture>
+
+**People and access.** Invite someone, and choose what they can do on each proxy.
+
+</td>
+<td width="50%" valign="top">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/new-proxy-dark.webp">
+  <img alt="Adding a proxy from the catalog" src="docs/assets/screenshots/new-proxy.webp" width="100%">
+</picture>
+
+**A catalog of services:** Telegram, GitHub, OpenAI, Anthropic, Gemini and more, or any HTTP API.
+
+</td>
+</tr>
+</table>
+
+On a phone, in Persian, light or dark:
+
+<p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-dashboard-dark.webp">
-  <img alt="The dashboard on a phone, in Persian" src="docs/assets/screenshots/phone-dashboard.webp" width="32%" loading="lazy">
+  <img alt="The dashboard on a phone, in Persian" src="docs/assets/screenshots/phone-dashboard.webp" width="30%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-tunnels-dark.webp">
-  <img alt="The Tunnels page on a phone, in Persian" src="docs/assets/screenshots/phone-tunnels.webp" width="32%" loading="lazy">
+  <img alt="The Tunnels page on a phone, in Persian" src="docs/assets/screenshots/phone-tunnels.webp" width="30%">
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/phone-route-dark.webp">
-  <img alt="A proxy's route on a phone, in Persian" src="docs/assets/screenshots/phone-route.webp" width="32%" loading="lazy">
+  <img alt="A proxy's route on a phone, in Persian" src="docs/assets/screenshots/phone-route.webp" width="30%">
 </picture>
 </p>
 
