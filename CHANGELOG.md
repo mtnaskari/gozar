@@ -6,6 +6,9 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ### Fixed
 
+- **WireGuard tunnels didn't work** with configs that list an IPv6 address next to the IPv4 one, as WARP-style files and most providers' do: the tunnel tried IPv6 first, and a server without IPv6 dropped every connection. gozar now keeps the IPv4 address when there is one.
+- WireGuard links whose keys hold an unescaped `+` or `/`, as many generators write them, were refused as having a bad key. `reserved` in base64 is now read too, and a config's `DNS` servers are used inside the tunnel.
+- When a tunnel failed, the panel only said *the tunnel closed the connection*. It now shows the tunnel's own reason, such as an untrusted certificate, a refused connection or a wrong Reality key, and says what to check in the link. Proxy errors carry the same reason.
 - The screenshots in the README and the documentation were stretched on GitHub. They now keep their shape, share one size, and the README shows them as a gallery.
 
 ## [0.4.0] - 2026-12-14

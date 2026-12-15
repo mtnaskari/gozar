@@ -302,7 +302,111 @@ func (m *Manager) Dial(ctx context.Context, tag, network, addr string) (net.Conn
 	}
 	dest := xnet.TCPDestination(xnet.ParseAddress(host), xnet.Port(uint16(p)))
 	ctx = session.SetForcedOutboundTagToContext(ctx, tag)
-	return core.Dial(ctx, m.inst, dest)
+	// Xray hands back a pipe at once and works behind it; when the tunnel
+	// fails, the pipe just closes. The tracker catches Xray's reason, so the
+	// caller sees "certificate not trusted" rather than "connection closed".
+	tr := &farTracker{}
+	ctx = session.TrackedConnectionError(ctx, tr)
+	c, err := core.Dial(ctx, m.inst, dest)
+	if err != nil {
+		return nil, err
+	}
+	return &trackedConn{Conn: c, tr: tr}, nil
+}
+
+// FarError is why a tunnel failed a connection, as Xray reported it.
+type FarError struct{ Cause error }
+
+func (e *FarError) Error() string { return "tunnel: " + explain(e.Cause.Error()) }
+func (e *FarError) Unwrap() error { return e.Cause }
+
+type farTracker struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (t *farTracker) SubmitError(err error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.err == nil {
+		t.err = err
+	}
+}
+
+func (t *farTracker) get() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.err
+}
+
+// trackedConn swaps the bare "closed pipe" for the tunnel's reason.
+type trackedConn struct {
+	net.Conn
+	tr *farTracker
+}
+
+func (c *trackedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	return n, c.why(err)
+}
+
+func (c *trackedConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	return n, c.why(err)
+}
+
+func (c *trackedConn) why(err error) error {
+	if err == nil {
+		return nil
+	}
+	if far := c.tr.get(); far != nil {
+		return &FarError{Cause: far}
+	}
+	return err
+}
+
+// explain turns Xray's error chain ("a > b > [c] > retry: all failed") into
+// its deepest real cause, in words a person can act on.
+func explain(chain string) string {
+	cause := ""
+	for part := range strings.SplitSeq(chain, " > ") {
+		part = strings.Trim(strings.TrimSpace(part), "[]")
+		part = strings.TrimSpace(part)
+		if part == "" || strings.Contains(part, "retry attempts") || strings.HasSuffix(part, ":") {
+			continue
+		}
+		cause = part
+	}
+	if cause == "" {
+		cause = chain
+	}
+	// Drop Xray's package prefixes ("transport/internet/websocket: ").
+	for {
+		head, rest, ok := strings.Cut(cause, ": ")
+		if !ok || !strings.Contains(head, "/") || strings.Contains(head, " ") {
+			break
+		}
+		cause = rest
+	}
+	hints := []struct{ has, say string }{
+		{"certificate signed by unknown authority", "the tunnel server's certificate is not trusted: for TLS with a self-signed certificate, use a link with pcs=<its SHA-256> (gozar doesn't skip the check, allowInsecure); for Reality, check pbk, sni and sid"},
+		{"certificate is valid for", "the tunnel server's certificate is for another name: check sni in the link (for Reality, also pbk and sid)"},
+		{"certificate has expired", "the tunnel server's certificate has expired"},
+		{"connection refused", "the tunnel server refused the connection: check its address and port"},
+		{"no such host", "the tunnel server's name could not be resolved"},
+		{"i/o timeout", "the tunnel server did not answer in time"},
+		{"REALITY", "the Reality handshake failed: check pbk, sni and sid in the link"},
+		{"invalid user", "the tunnel server refused the user ID or password"},
+	}
+	for _, h := range hints {
+		if strings.Contains(cause, h.has) {
+			return h.say
+		}
+	}
+	if len(cause) > 200 {
+		cause = cause[:200]
+	}
+	return cause
 }
 
 // Health returns the last check of every tunnel.
@@ -418,7 +522,10 @@ func (m *Manager) probe(ctx context.Context, rt http.RoundTripper) Health {
 }
 
 func shortErr(err error) string {
+	var far *FarError
 	switch {
+	case errors.As(err, &far):
+		return explain(far.Cause.Error())
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timed out"
 	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.ErrClosedPipe):

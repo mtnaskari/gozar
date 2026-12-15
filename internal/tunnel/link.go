@@ -558,6 +558,8 @@ func parseHTTP(link string) (*Outbound, error) {
 
 // wgKey checks a WireGuard key: 32 bytes in base64.
 func wgKey(what, k string) (string, error) {
+	// An unescaped "+" in a link's query reads as a space.
+	k = strings.ReplaceAll(strings.TrimSpace(k), " ", "+")
 	b, err := base64.StdEncoding.DecodeString(k)
 	if err != nil || len(b) != 32 {
 		return "", linkErr("bad WireGuard %s", what)
@@ -586,7 +588,37 @@ func wgAddresses(list string) ([]string, error) {
 	if len(out) == 0 {
 		return nil, linkErr("a WireGuard tunnel needs an address, such as 10.0.0.2/32")
 	}
+	// With an IPv6 address on the interface, Xray's WireGuard looks names up
+	// as IPv6 first and connects there; a server without IPv6 then drops
+	// every connection (many do, and WARP-style files always list both). So
+	// when there is an IPv4 address, the tunnel is IPv4 only.
+	var v4 []string
+	for _, a := range out {
+		if netip.MustParsePrefix(a).Addr().Is4() {
+			v4 = append(v4, a)
+		}
+	}
+	if len(v4) > 0 {
+		return v4, nil
+	}
 	return out, nil
+}
+
+// wgDNS keeps the IP addresses of a DNS list, IPv4 first (a .conf may also
+// list search domains).
+func wgDNS(list string) []string {
+	var v4, v6 []string
+	for a := range strings.SplitSeq(list, ",") {
+		ip, err := netip.ParseAddr(strings.TrimSpace(a))
+		switch {
+		case err != nil:
+		case ip.Is4():
+			v4 = append(v4, ip.String())
+		default:
+			v6 = append(v6, ip.String())
+		}
+	}
+	return append(v4, v6...)
 }
 
 func wgReserved(s string) ([]int, error) {
@@ -594,6 +626,12 @@ func wgReserved(s string) ([]int, error) {
 		return nil, nil
 	}
 	parts := strings.Split(s, ",")
+	if len(parts) == 1 {
+		// Some generators write the three bytes in base64.
+		if b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(s, " ", "+")); err == nil && len(b) == 3 {
+			return []int{int(b[0]), int(b[1]), int(b[2])}, nil
+		}
+	}
 	if len(parts) != 3 {
 		return nil, linkErr("WireGuard reserved needs three numbers")
 	}
@@ -609,7 +647,7 @@ func wgReserved(s string) ([]int, error) {
 }
 
 type wgParts struct {
-	secret, public, psk, endpoint, address, reserved, mtu, keepalive, name string
+	secret, public, psk, endpoint, address, dns, reserved, mtu, keepalive, name string
 }
 
 func (w wgParts) build() (*Outbound, error) {
@@ -649,6 +687,11 @@ func (w wgParts) build() (*Outbound, error) {
 	// noKernelTun: a userspace device, so gozar needs no root and doesn't
 	// touch the server's own network.
 	settings := map[string]any{"secretKey": secret, "address": addrs, "peers": []any{peer}, "noKernelTun": true}
+	// Names are looked up inside the tunnel, at these servers (Xray's
+	// default is 1.1.1.1).
+	if dns := wgDNS(w.dns); len(dns) > 0 {
+		settings["remoteDNS"] = dns
+	}
 	if w.mtu != "" {
 		n, err := strconv.Atoi(w.mtu)
 		if err != nil || n < 576 || n > 9000 {
@@ -674,28 +717,48 @@ func (w wgParts) build() (*Outbound, error) {
 }
 
 // parseWG reads wireguard://<private key>@host:port?publickey=…&address=…
+// It splits the link by hand: keys are base64, and generators often leave
+// their "/" and "+" unescaped, which url.Parse reads as a path and a space.
 func parseWG(link string) (*Outbound, error) {
-	u, err := url.Parse(link)
-	if err != nil {
-		return nil, linkErr("%v", err)
+	rest := link[strings.Index(link, "://")+3:]
+	name := ""
+	if i := strings.IndexByte(rest, '#'); i >= 0 {
+		name, _ = url.PathUnescape(rest[i+1:])
+		rest = rest[:i]
 	}
-	q := u.Query()
-	secret, _ := url.PathUnescape(u.User.Username())
+	rawQuery := ""
+	if i := strings.IndexByte(rest, '?'); i >= 0 {
+		rest, rawQuery = rest[:i], rest[i+1:]
+	}
+	q := url.Values{}
+	for kv := range strings.SplitSeq(rawQuery, "&") {
+		k, v, _ := strings.Cut(kv, "=")
+		k, _ = url.PathUnescape(k)
+		v, err := url.PathUnescape(v)
+		if err != nil {
+			return nil, linkErr("bad WireGuard link")
+		}
+		if k != "" && !q.Has(strings.ToLower(k)) {
+			q.Set(strings.ToLower(k), v)
+		}
+	}
+	secret, hostport := "", rest
+	if at := strings.LastIndexByte(rest, '@'); at >= 0 {
+		secret, hostport = rest[:at], rest[at+1:]
+		secret, _ = url.PathUnescape(secret)
+	}
+	hostport = strings.TrimSuffix(hostport, "/")
 	if secret == "" {
-		secret = q.Get("privatekey")
+		secret = firstOf(q, "privatekey", "private_key", "secretkey")
 	}
-	pub := q.Get("publickey")
-	if pub == "" {
-		pub = q.Get("peer_public_key")
-	}
-	addr := q.Get("address")
-	if addr == "" {
-		addr = q.Get("ip")
+	if len(name) > 100 {
+		name = name[:100]
 	}
 	return wgParts{
-		secret: secret, public: pub, psk: firstOf(q, "presharedkey", "pre_shared_key", "psk"),
-		endpoint: u.Host, address: addr, reserved: q.Get("reserved"), mtu: q.Get("mtu"),
-		keepalive: q.Get("keepalive"), name: label(u),
+		secret: secret, public: firstOf(q, "publickey", "public_key", "peer_public_key"),
+		psk:      firstOf(q, "presharedkey", "pre_shared_key", "psk"),
+		endpoint: hostport, address: firstOf(q, "address", "ip"), dns: q.Get("dns"), reserved: q.Get("reserved"),
+		mtu: q.Get("mtu"), keepalive: firstOf(q, "keepalive", "persistentkeepalive"), name: name,
 	}.build()
 }
 
@@ -740,6 +803,8 @@ func parseWGConf(text string) (*Outbound, error) {
 			w.address = joinComma(w.address, v)
 		case "interface.mtu":
 			w.mtu = v
+		case "interface.dns":
+			w.dns = joinComma(w.dns, v)
 		case "peer.publickey":
 			w.public = v
 		case "peer.presharedkey":

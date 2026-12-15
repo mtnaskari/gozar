@@ -42,6 +42,10 @@ Paste the links your provider gave you, or ones from your own server:
 
 OpenVPN is not supported.
 
+**Certificates are always checked.** A TLS tunnel whose server has a self-signed certificate needs the certificate's SHA-256 in the link, as `pcs=` (most panels add it). gozar doesn't follow `allowInsecure=1`: Xray-core removed it, because a tunnel that trusts any certificate can be read by anyone in the middle.
+
+**WireGuard uses IPv4 when it can.** When a WireGuard config lists both an IPv4 and an IPv6 address, as WARP-style files do, gozar keeps the IPv4 one. Otherwise the tunnel tries IPv6 first, and a server without IPv6 drops every connection. Names are looked up inside the tunnel, at the servers on the file's `DNS` line, or `1.1.1.1` if there is none.
+
 gozar reads these links with [Xray-core](https://github.com/XTLS/Xray-core), built into the binary. There is no separate program to install or keep running.
 
 ## Add a tunnel
@@ -130,7 +134,7 @@ A useful route for a server in Iran: a tunnel you trust, then a subscription as 
 Every 3 minutes, and when you choose **Check all**, gozar checks each tunnel. It asks for `https://www.gstatic.com/generate_204` through the tunnel and waits up to 10 seconds. Each tunnel shows:
 
 - **Working**, with the time the check took.
-- **Not working**, with the reason, such as *timed out* or *the tunnel closed the connection*.
+- **Not working**, with the reason the tunnel gave, such as *the tunnel server's certificate is not trusted*, *the tunnel server refused the connection* or *timed out*. A proxy request that fails in the tunnel carries the same reason.
 - **Not checked yet**.
 
 A tunnel that's turned off isn't checked or used, and stays in the list until you turn it back on.

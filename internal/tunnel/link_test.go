@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -152,5 +154,66 @@ func TestBuildIsValidJSON(t *testing.T) {
 	}
 	if _, err := Build(o, "x"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestWireGuardLinks covers what generators actually write: keys with raw
+// "+" and "/", IPv4 and IPv6 addresses, reserved in base64, a DNS line.
+func TestWireGuardLinks(t *testing.T) {
+	addrs := func(o *Outbound) []string { return get(o.Config, "settings", "address").([]string) }
+	// Raw base64 keys: "/" in the user part, "+" in the query.
+	o, err := Parse("wireguard://" + wgPriv + "@engage.cloudflareclient.com:2408?publickey=" + wgPub + "&address=172.16.0.2/32,2606:4700:110:8a36::2/128&reserved=AQID&mtu=1280#warp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if get(o.Config, "settings", "secretKey") != wgPriv || get(o.Config, "settings", "peers").([]any)[0].(map[string]any)["publicKey"] != wgPub {
+		t.Errorf("keys: %v", o.Config)
+	}
+	if o.Server != "engage.cloudflareclient.com:2408" || o.Name != "warp" {
+		t.Errorf("server %q name %q", o.Server, o.Name)
+	}
+	// Both families given: the tunnel keeps IPv4 only.
+	if a := addrs(o); len(a) != 1 || a[0] != "172.16.0.2/32" {
+		t.Errorf("addresses: %v", a)
+	}
+	if r := get(o.Config, "settings", "reserved"); fmt.Sprint(r) != "[1 2 3]" {
+		t.Errorf("reserved: %v", r)
+	}
+	// IPv6 only stays IPv6.
+	o, err = Parse("wireguard://" + url.QueryEscape(wgPriv) + "@[2001:db8::1]:51820?publickey=" + url.QueryEscape(wgPub) + "&address=fd00::2/128")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := addrs(o); len(a) != 1 || a[0] != "fd00::2/128" {
+		t.Errorf("v6 addresses: %v", a)
+	}
+	// A .conf: its DNS servers are used inside the tunnel, IPv4 first.
+	o, err = Parse("[Interface]\nPrivateKey = " + wgPriv + "\nAddress = 10.0.0.2/32, fd00::2/128\nDNS = 2606:4700:4700::1111, 1.1.1.1, corp.example\n\n[Peer]\nPublicKey = " + wgPub + "\nAllowedIPs = 0.0.0.0/0\nEndpoint = 203.0.113.7:51820\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := get(o.Config, "settings", "remoteDNS"); fmt.Sprint(d) != "[1.1.1.1 2606:4700:4700::1111]" {
+		t.Errorf("dns: %v", d)
+	}
+	if a := addrs(o); len(a) != 1 || a[0] != "10.0.0.2/32" {
+		t.Errorf("conf addresses: %v", a)
+	}
+	for _, o := range []string{"reserved=AQ", "mtu=5"} {
+		if _, err := Parse("wireguard://" + url.QueryEscape(wgPriv) + "@1.2.3.4:51820?publickey=" + url.QueryEscape(wgPub) + "&address=10.0.0.2&" + o); err == nil {
+			t.Errorf("%s: want an error", o)
+		}
+	}
+}
+
+func TestExplain(t *testing.T) {
+	cases := map[string]string{
+		"app/proxyman/outbound: failed to process outbound traffic > proxy/trojan: failed to find an available destination > common/retry: [tls: failed to verify certificate: x509: certificate signed by unknown authority] > common/retry: all retry attempts failed": "not trusted",
+		"proxy/vless/outbound: failed to find an available destination > common/retry: [dial tcp 127.0.0.1:9: connect: connection refused] > common/retry: all retry attempts failed":                                                                                    "refused the connection",
+		"proxy/vless/outbound: something new > transport/internet: odd thing happened": "odd thing happened",
+	}
+	for in, want := range cases {
+		if got := explain(in); !strings.Contains(got, want) {
+			t.Errorf("explain(%q) = %q, want %q in it", in, got, want)
+		}
 	}
 }
