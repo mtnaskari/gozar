@@ -71,7 +71,10 @@ func TestTransports(t *testing.T) {
 	rPub := base64.RawURLEncoding.EncodeToString(k.PublicKey().Bytes())
 
 	ws, grpc, xh, vision, trojan, reality := freePort(t), freePort(t), freePort(t), freePort(t), freePort(t), freePort(t)
-	tlsS := fmt.Sprintf(`"security": "tls", "tlsSettings": {"certificates": [{"certificateFile": %q, "keyFile": %q}]}`, certFile, keyFile)
+	// oneTimeLoading: otherwise Xray's server starts a reload goroutine that
+	// rewrites the certificate while handshakes read it (a race in Xray's
+	// server, which gozar never runs).
+	tlsS := fmt.Sprintf(`"security": "tls", "tlsSettings": {"certificates": [{"certificateFile": %q, "keyFile": %q, "oneTimeLoading": true}]}`, certFile, keyFile)
 	vless := func(port int, flow, stream string) string {
 		return fmt.Sprintf(`{"listen": "127.0.0.1", "port": %d, "protocol": "vless", "settings": {"clients": [{"id": %q, "flow": %q}], "decryption": "none"}, "streamSettings": {%s}}`, port, uuid, flow, stream)
 	}
