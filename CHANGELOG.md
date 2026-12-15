@@ -4,6 +4,10 @@ All notable changes to gozar are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+gozar 0.4.1 fixes WireGuard tunnels and says why a tunnel fails.
+
 ### Fixed
 
 - **WireGuard tunnels didn't work** with configs that list an IPv6 address next to the IPv4 one, as WARP-style files and most providers' do: the tunnel tried IPv6 first, and a server without IPv6 dropped every connection. gozar now keeps the IPv4 address when there is one.
@@ -133,7 +137,8 @@ The first release.
 
 - Requires Go 1.26.12, which fixes `net/http` and `net/http/httputil` vulnerabilities that a proxy reaches.
 
-[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/mtnaskari/gozar/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/mtnaskari/gozar/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/mtnaskari/gozar/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/mtnaskari/gozar/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mtnaskari/gozar/compare/v0.2.0...v0.2.1
